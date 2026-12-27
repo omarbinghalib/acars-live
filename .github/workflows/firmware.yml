@@ -1,0 +1,39 @@
+# Builds an unofficial Ferrite with the marine DSC decoder (firmware/marine-dsc.patch) for the Radtel RT-950 Pro.
+# Not made or supported by the Ferrite project. Ferrite is PolyForm Noncommercial 1.0.0, (c) 2026 Alex Harvey.
+name: firmware
+on:
+  workflow_dispatch:
+  push:
+    paths: ["firmware/**", ".github/workflows/firmware.yml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: page }
+      - name: Ferrite's source at the commit the patch was made for
+        run: |
+          git clone -q https://github.com/FerriteFW/ferrite.git
+          cd ferrite
+          git checkout -q c213f097
+          git -c user.name=build -c user.email=build@localhost am ../page/firmware/marine-dsc.patch
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends binutils-arm-none-eabi pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcursor-dev libxrandr-dev libxi-dev
+          cd ferrite && rustup toolchain install # the nightly pinned in rust-toolchain.toml
+      - name: Decoder tests
+        run: cd ferrite && cargo test -q -p ferrite-core -p udsc && cargo test -q -p ferrite-app marine
+      - name: Image, with Ferrite's own checks
+        run: cd ferrite && tools/mkbtf.sh tx
+      - name: Files
+        run: |
+          mkdir out
+          cp ferrite/target/ferrite-tx.ffw out/unofficial-rt950-marine.ffw
+          cp ferrite/LICENSE.md page/firmware/README.md out/
+          cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with: { name: unofficial-rt950-marine, path: out }

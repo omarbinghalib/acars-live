@@ -1,0 +1,557 @@
+From 2d2d58f193570b685d013e8714c7d5ea63606f1e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 19:39:23 +0400
+Subject: [PATCH] Marine DSC: ships' calls and distress alerts on channel 70,
+ in Pager mode on 156.525 MHz (unofficial build)
+
+---
+ Cargo.lock                          |   1 +
+ crates/ferrite-app/src/link.rs      |   4 +
+ crates/ferrite-app/src/pager.rs     |  38 +++++
+ crates/ferrite-core/src/decoders.rs |  10 +-
+ crates/ferrite-core/src/dsc.rs      | 223 ++++++++++++++++++++++++++++
+ crates/ferrite-core/src/lib.rs      |   1 +
+ crates/ferrite-core/src/link.rs     |   3 +
+ crates/ferrite-core/src/msg.rs      |   3 +-
+ firmware/Cargo.toml                 |   1 +
+ firmware/src/tasks/aprs.rs          |  14 +-
+ firmware/src/tasks/decode.rs        |   2 +-
+ firmware/src/tasks/dsp.rs           |  14 ++
+ 12 files changed, 298 insertions(+), 16 deletions(-)
+ create mode 100644 crates/ferrite-core/src/dsc.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 6327718b..19a05c48 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -409,6 +409,7 @@ dependencies = [
+  "keypad",
+  "si4732",
+  "st7789",
++ "udsc",
+  "ufmt",
+  "uradio-bus",
+  "usstv",
+diff --git a/crates/ferrite-app/src/link.rs b/crates/ferrite-app/src/link.rs
+index a2319e10..1d9b87bb 100644
+--- a/crates/ferrite-app/src/link.rs
++++ b/crates/ferrite-app/src/link.rs
+@@ -664,6 +664,10 @@ impl Session {
+             msg::KEY => key(app, st, self.by, now, p, &mut o),
+             msg::SLOT => slot(app, st, p, &mut o),
+             // LINK-67: the radio state record; LINK-68: a slot tuned by command
++            msg::EXTRAS => {
++                o.put(b"marine-dsc");
++                Status::Ok
++            }
+             msg::STATE if !p.is_empty() => Status::BadArg,
+             msg::STATE => {
+                 o.put(&state::record(app, st, dev, live));
+diff --git a/crates/ferrite-app/src/pager.rs b/crates/ferrite-app/src/pager.rs
+index da63bd65..65ebbe93 100644
+--- a/crates/ferrite-app/src/pager.rs
++++ b/crates/ferrite-app/src/pager.rs
+@@ -176,6 +176,25 @@ impl App {
+         Some(Event { part, src: Src::Pocsag, ago_s: 0, freq, slot, unread: true, id: p.capcode, x: p.baud, y: p.function as u16, pos: None, name: Buf::new(), text: Buf::from(text) })
+     }
+ 
++    /// Marine DSC: Pager mode on channel 70 (156.525 MHz) listens for ships' calls instead of pages. Pager mode sends
++    /// nothing (DEC-20), so nothing can key up on the distress channel.
++    pub fn dsc_on(&self) -> bool {
++        self.pager_on() && self.set.pocsag_freq == ferrite_core::dsc::CH70
++    }
++
++    /// A marine call the decoder heard: a toast with Popups on (DEC-7), the message sound for a distress or urgency
++    /// call, and the event log record to keep (INBOX-6).
++    pub fn dsc_hit(&mut self, c: &ferrite_core::dsc::Heard) -> Event {
++        let mut head = Buf::<20>::new();
++        let _ = uwrite!(head, "MMSI {}", c.mmsi);
++        self.notify_decode(head.as_bytes(), c.text());
++        if c.category >= 2 && self.aprs.sound != 0 {
++            self.out.push(RadioCmd::Chime { sound: self.aprs.sound, level: self.set.msg_level() });
++        }
++        let pos = c.pos.map(|(lat, lon)| crate::data::Pos { lat, lon });
++        Event { part: 0, src: Src::Dsc, ago_s: 0, freq: ferrite_core::dsc::CH70, slot: crate::aprs::APRS_SLOT, unread: true, id: c.mmsi, x: c.category as u16, y: 0, pos, name: Buf::new(), text: Buf::from(c.text()) }
++    }
++
+     /// DEC-4.3: whether this page is one shown in the last [`REPEAT_S`] (the same capcode, function and text);
+     /// if not, it is noted in place of the oldest.
+     fn page_repeat(&mut self, p: &Page) -> bool {
+@@ -200,6 +219,25 @@ mod tests {
+         app: App,
+     }
+ 
++    /// Marine DSC runs only in Pager mode on channel 70, in which nothing is ever sent; a call becomes its record.
++    #[test]
++    fn marine_calls_on_channel_70() {
++        let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };
++        t.app.set.pocsag_freq = ferrite_core::dsc::CH70;
++        assert!(!t.app.dsc_on(), "Pager mode off");
++        t.app.set_aprs_select(2);
++        assert!(!t.app.dsc_on(), "APRS mode, which can send");
++        t.app.set_pager(true);
++        assert!(t.app.dsc_on());
++        assert!(!t.app.aprs_decoding() && t.app.aprs_sending() == crate::aprs_live::Sending::Nothing, "nothing is sent");
++        assert_eq!(t.app.tuned_freq(crate::aprs::APRS_SLOT), ferrite_core::dsc::CH70);
++        let c = ferrite_core::dsc::read(&[112, 112, 47, 1, 23, 45, 60, 105, 2, 52, 0, 55, 10, 14, 32, 100, 127]).unwrap();
++        let e = t.app.dsc_hit(&c);
++        assert_eq!((e.src, e.id, e.x, e.text.as_bytes()), (crate::data::Src::Dsc, 470_123_456, 3, &b"Distress: sinking, 1432 UTC"[..]));
++        t.app.set.pocsag_freq = 43_998_750;
++        assert!(!t.app.dsc_on(), "a pager frequency");
++    }
++
+     fn page(capcode: u32, text: &[u8]) -> Page {
+         let mut p = Page { capcode, baud: 1200, function: 3, numeric: false, len: text.len() as u8, text: [0; PAGE_TEXT] };
+         p.text[..text.len()].copy_from_slice(text);
+diff --git a/crates/ferrite-core/src/decoders.rs b/crates/ferrite-core/src/decoders.rs
+index 8d3e3109..0a5ebf40 100644
+--- a/crates/ferrite-core/src/decoders.rs
++++ b/crates/ferrite-core/src/decoders.rs
+@@ -3,7 +3,6 @@
+ //! (uwspr), about 12.75 KB each, join when their audio path is in (milestone 6); the budget below already holds
+ //! them.
+ 
+-#[cfg(not(target_os = "none"))]
+ use udsc::Receiver as Dsc;
+ use uafsk::Demodulator as Afsk;
+ 
+@@ -21,8 +20,7 @@ pub enum Decoder {
+     Off = 0,
+     /// APRS and other 1200-baud AFSK packet (uaprs parses the frames).
+     Afsk(Afsk) = 1,
+-    /// Marine DSC, channel 70. Out of the radio's image while nothing there starts it (roadmap 6c; 3.4 KB).
+-    #[cfg(not(target_os = "none"))]
++    /// Marine DSC, channel 70: Pager mode on 156.525 MHz (`crate::dsc`).
+     Dsc(Dsc) = 2,
+     /// SSTV pictures (chapter 27a), while the SSTV screen is open.
+     Sstv(usstv::Decoder) = 3,
+@@ -73,7 +71,6 @@ pub enum Found<'a> {
+     Fx25(&'a uafsk::Fx25Block),
+     /// A frame heard but not decoded (APRS-56): its FCS failed on every slicer.
+     Miss(&'a uafsk::Miss),
+-    #[cfg(not(target_os = "none"))]
+     Call(&'a udsc::Call<'a>),
+     /// SSTV-2: a picture started (its VIS code), a line of it, or its end (whole or not).
+     SstvStart(u8),
+@@ -105,7 +102,6 @@ impl Decoder {
+         Decoder::Afsk(Afsk::new(uafsk::fsk::Config::new(RATE_HZ)))
+     }
+ 
+-    #[cfg(not(target_os = "none"))]
+     pub fn dsc() -> Self {
+         Decoder::Dsc(Dsc::new(uafsk::fsk::Config::new(RATE_HZ)))
+     }
+@@ -139,7 +135,6 @@ impl Decoder {
+             (Claim::Acars, _) => set_acars(self),
+             (Claim::None, DecoderKind::Off) => {}
+             (Claim::None, DecoderKind::Afsk) => set_afsk(self),
+-            #[cfg(not(target_os = "none"))]
+             (Claim::None, DecoderKind::Dsc) => set_dsc(self),
+             (Claim::None, DecoderKind::Cw) => set_cw(self),
+         }
+@@ -176,7 +171,6 @@ impl Decoder {
+         match self {
+             Decoder::Off => {}
+             Decoder::Afsk(d) => push_afsk(d, block, &mut found),
+-            #[cfg(not(target_os = "none"))]
+             Decoder::Dsc(d) => push_dsc(d, block, &mut found),
+             Decoder::Sstv(d) => push_sstv(d, block, &mut found),
+             Decoder::Acars(d) => push_acars(d, block, &mut found),
+@@ -206,7 +200,6 @@ fn set_afsk(d: &mut Decoder) {
+     });
+ }
+ 
+-#[cfg(not(target_os = "none"))]
+ #[inline(never)]
+ fn set_dsc(d: &mut Decoder) {
+     put::<Dsc>(d, 2, |s| {
+@@ -240,7 +233,6 @@ fn push_afsk<F: FnMut(Found)>(d: &mut Afsk, block: &[i16], found: &mut F) {
+     }
+ }
+ 
+-#[cfg(not(target_os = "none"))]
+ #[inline(never)]
+ fn push_dsc<F: FnMut(Found)>(d: &mut Dsc, block: &[i16], found: &mut F) {
+     block.iter().for_each(|&x| d.push(x, |c| found(Found::Call(c))));
+diff --git a/crates/ferrite-core/src/dsc.rs b/crates/ferrite-core/src/dsc.rs
+new file mode 100644
+index 00000000..4a77c475
+--- /dev/null
++++ b/crates/ferrite-core/src/dsc.rs
+@@ -0,0 +1,223 @@
++//! Marine DSC heard on channel 70 (156.525 MHz): a decoded call as the event log keeps it (roadmap 6c). Receive only:
++//! it runs in Pager mode (DEC-20), which never transmits, when the pager frequency is channel 70.
++
++use udsc::message::{self, Address, Message, Position};
++
++/// Channel 70, DSC's own channel, in 10 Hz units.
++pub const CH70: crate::freq::Freq10 = 15_652_500;
++
++/// The event's category (`x`): 0 routine, 1 safety, 2 urgency, 3 distress.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct Heard {
++    /// The vessel in distress, or the station calling.
++    pub mmsi: u32,
++    pub category: u8,
++    /// Degrees x 1e7, north and east positive.
++    pub pos: Option<(i32, i32)>,
++    pub len: u8,
++    pub text: [u8; TEXT],
++}
++
++pub const TEXT: usize = 64;
++
++impl Heard {
++    pub fn text(&self) -> &[u8] {
++        &self.text[..self.len as usize]
++    }
++
++    fn push(&mut self, s: &[u8]) {
++        let at = self.len as usize;
++        let n = s.len().min(TEXT - at);
++        self.text[at..at + n].copy_from_slice(&s[..n]);
++        self.len += n as u8;
++    }
++
++    /// `v` in decimal, at least `width` digits.
++    fn num(&mut self, mut v: u32, width: usize) {
++        let mut b = [b'0'; 10];
++        let mut i = b.len();
++        while v > 0 || b.len() - i < width {
++            i -= 1;
++            b[i] = b'0' + (v % 10) as u8;
++            v /= 10;
++        }
++        self.push(&b[i..]);
++    }
++}
++
++fn nature(n: u8) -> &'static [u8] {
++    match n {
++        100 => b"fire or explosion",
++        101 => b"flooding",
++        102 => b"collision",
++        103 => b"grounding",
++        104 => b"listing, may capsize",
++        105 => b"sinking",
++        106 => b"disabled and adrift",
++        108 => b"abandoning ship",
++        109 => b"piracy or armed attack",
++        110 => b"person overboard",
++        112 => b"EPIRB",
++        _ => b"undesignated",
++    }
++}
++
++/// A call's symbols (its ECC already good) as an event. None when its fields don't read.
++#[inline(never)]
++pub fn read(symbols: &[u8]) -> Option<Heard> {
++    let m = Message::parse(symbols)?;
++    let deg = |p: Position| (p.lat_min * 500_000 / 3, p.lon_min * 500_000 / 3);
++    let mut h = Heard { mmsi: m.self_id, category: 0, pos: None, len: 0, text: [0; TEXT] };
++    h.category = match m.category {
++        message::DISTRESS => 3,
++        message::URGENCY => 2,
++        message::SAFETY => 1,
++        _ => 0,
++    };
++    if let Some(d) = m.distress {
++        h.mmsi = d.mmsi;
++        h.pos = d.position.map(deg);
++        h.push(match m.tc1 {
++            Some(message::DISTRESS_ACK) => b"Distress acknowledged: ",
++            Some(_) => b"Distress relayed: ",
++            None => b"Distress: ",
++        });
++        h.push(nature(d.nature));
++        if let Some((hh, mm)) = d.utc {
++            h.push(b", ");
++            h.num(hh as u32, 2);
++            h.num(mm as u32, 2);
++            h.push(b" UTC");
++        }
++        return Some(h);
++    }
++    h.pos = m.position.map(deg);
++    h.push(match h.category {
++        2 => b"Urgency",
++        1 => b"Safety",
++        _ => b"Routine",
++    });
++    match m.address {
++        Address::All => h.push(b", to all ships"),
++        Address::Mmsi(to) => {
++            h.push(if m.format == message::GROUP { b", to group " } else { b", to " });
++            h.num(to, 9);
++        }
++        Address::Area { .. } => h.push(b", to an area"),
++    }
++    match m.tc1 {
++        Some(118) => h.push(b", test"),
++        Some(121) => h.push(b", position"),
++        Some(104) => h.push(b", can't comply"),
++        _ => {}
++    }
++    if let Some(ch) = m.channel {
++        h.push(b", channel ");
++        h.num(ch as u32, 2);
++    }
++    if m.eos == 122 {
++        h.push(b", answer");
++    }
++    Some(h)
++}
++
++#[cfg(test)]
++mod tests {
++    extern crate std;
++    use crate::decoders::{Claim, Decoder, Found, RATE_HZ};
++    use crate::msg::DecoderKind;
++    use std::{vec, vec::Vec};
++
++    /// A call as sent: dots, phasing, each symbol twice (DX, and RX five places later), ECC and closing EOS.
++    fn bits(body: &[u8]) -> Vec<bool> {
++        let n = body.len();
++        let ecc = body[2..].iter().fold(body[0], |x, &v| x ^ v);
++        let mut call = body.to_vec();
++        call.extend([ecc, body[n - 1], body[n - 1]]);
++        let mut seq = vec![125, 111, 125, 110, 125, 109, 125, 108, 125, 107, 125, 106];
++        let rx = [105u8, 104];
++        for i in 0..call.len() {
++            seq.push(call[i]);
++            seq.push(if i < 2 { rx[i] } else { call[i - 2] });
++        }
++        let mut b: Vec<bool> = (0..20).map(|i| i % 2 == 0).collect(); // VHF's 20-bit dot pattern
++        for v in seq {
++            let w = udsc::framer::encode(v);
++            b.extend((0..10).rev().map(|k| w >> k & 1 == 1));
++        }
++        b
++    }
++
++    /// Those bits as audio at the DSP task's rate, `lost` samples cut off its start (the squelch opening).
++    fn audio(b: &[bool], lost: usize, noise: i32) -> Vec<i16> {
++        let (mut ph, mut out, mut seed) = (0f64, Vec::new(), 1u32);
++        for &m in b {
++            for _ in 0..RATE_HZ / 1200 {
++                ph += 2.0 * std::f64::consts::PI * if m { 1300.0 } else { 2100.0 } / RATE_HZ as f64;
++                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
++                out.push((7000.0 * ph.sin()) as i16 + ((seed >> 16) as i32 % (2 * noise + 1) - noise) as i16);
++            }
++        }
++        for x in &mut out[..lost] {
++            *x = 0;
++        }
++        out.extend([0; 6000]);
++        out
++    }
++
++    fn hear(x: &[i16]) -> Vec<super::Heard> {
++        let mut d = Decoder::Off;
++        d.set(Claim::None, DecoderKind::Dsc);
++        let mut got = Vec::new();
++        for b in x.chunks(192) {
++            d.push(b, |f| {
++                if let Found::Call(c) = f {
++                    if c.ecc_ok {
++                        got.extend(super::read(c.symbols));
++                    }
++                }
++            });
++        }
++        got
++    }
++
++    const DISTRESS: [u8; 17] = [112, 112, 47, 1, 23, 45, 60, 105, 2, 52, 0, 55, 10, 14, 32, 100, 127];
++
++    #[test]
++    fn distress_from_audio() {
++        for (lost, noise) in [(0, 0), (0, 1500), (RATE_HZ as usize * 50 / 1000, 0)] {
++            let got = hear(&audio(&bits(&DISTRESS), lost, noise));
++            assert_eq!(got.len(), 1, "lost {lost} noise {noise}");
++            assert_eq!((got[0].mmsi, got[0].category), (470_123_456, 3));
++            assert_eq!(got[0].text(), b"Distress: sinking, 1432 UTC");
++            let (la, lo) = got[0].pos.unwrap();
++            assert!((la - 253_333_333).abs() < 2 && (lo - 551_666_666).abs() < 2, "{la} {lo}");
++        }
++    }
++
++    #[test]
++    fn routine_call_from_audio() {
++        let c = [120, 120, 47, 1, 11, 22, 30, 100, 47, 1, 23, 45, 60, 100, 126, 90, 0, 72, 117];
++        let got = hear(&audio(&bits(&c), 0, 0));
++        assert_eq!((got.len(), got[0].mmsi, got[0].category, got[0].pos), (1, 470_123_456, 0, None));
++        assert_eq!(got[0].text(), b"Routine, to 470111223, channel 72");
++    }
++
++    #[test]
++    fn nothing_in_noise() {
++        let mut s = 7u32;
++        let x: Vec<i16> = (0..RATE_HZ * 60).map(|_| { s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (s >> 16) as i16 / 4 }).collect();
++        assert!(hear(&x).is_empty());
++    }
++
++    #[test]
++    fn texts_fit() {
++        for n in 100..=112 {
++            for tc in [110, 112] {
++                let c = [116, 116, 112, 23, 50, 12, 34, 0, tc, 36, 61, 23, 45, 0, n, 99, 99, 99, 99, 99, 23, 59, 100, 127];
++                let h = super::read(&c).unwrap();
++                assert!((h.len as usize) < super::TEXT, "{}", std::str::from_utf8(h.text()).unwrap());
++            }
++        }
++    }
++}
+diff --git a/crates/ferrite-core/src/lib.rs b/crates/ferrite-core/src/lib.rs
+index c0699fbb..2fb2698c 100644
+--- a/crates/ferrite-core/src/lib.rs
++++ b/crates/ferrite-core/src/lib.rs
+@@ -35,6 +35,7 @@ pub mod counttone;
+ pub mod dcs;
+ pub mod decoders;
+ pub mod cwrx;
++pub mod dsc;
+ pub mod dtmfrx;
+ #[cfg(feature = "bench")]
+ pub mod fskbench;
+diff --git a/crates/ferrite-core/src/link.rs b/crates/ferrite-core/src/link.rs
+index 9a0cff7c..2d345b62 100644
+--- a/crates/ferrite-core/src/link.rs
++++ b/crates/ferrite-core/src/link.rs
+@@ -206,6 +206,9 @@ pub mod msg {
+     /// (`SUBSCRIBE` 0) or is quiet for [`super::event::QUIET_MS`]; the scope it opened then closes. `invalid` and the
+     /// reason when it can't.
+     pub const SCOPE: u8 = 0x3C;
++    /// What this unofficial build adds to Ferrite, as words (no payload): a client asks before it offers them. Ferrite
++    /// itself answers `unknown type`.
++    pub const EXTRAS: u8 = 0x7E;
+     /// Events this session wants pushed (LINK-46): a [`super::event`] mask (0 ends them), then optionally the UI's
+     /// least gap in 100 ms units and flags ([`super::event::RENEW`]). Answer: the mask, the Live View dictionary's
+     /// version, the next UI sequence number.
+diff --git a/crates/ferrite-core/src/msg.rs b/crates/ferrite-core/src/msg.rs
+index dbe38e3a..a863f3ea 100644
+--- a/crates/ferrite-core/src/msg.rs
++++ b/crates/ferrite-core/src/msg.rs
+@@ -416,8 +416,7 @@ pub const AFTER_TX_MS: u32 = 5000;
+ pub enum DecoderKind {
+     Off,
+     Afsk,
+-    /// Not in the radio yet (`decoders::Decoder::Dsc`).
+-    #[cfg(not(target_os = "none"))]
++    /// Marine DSC on channel 70 (`crate::dsc`).
+     Dsc,
+     /// DEC-25: keyed-tone Morse on the slot heard ([`DspCmd::Cw`]); never while APRS wants the slot (DEC-18).
+     Cw,
+diff --git a/firmware/Cargo.toml b/firmware/Cargo.toml
+index cc893eef..79d3ce0a 100644
+--- a/firmware/Cargo.toml
++++ b/firmware/Cargo.toml
+@@ -74,6 +74,7 @@ clock-240 = []
+ 
+ [dependencies]
+ ferrite-core.workspace = true
++udsc.workspace = true
+ usstv.workspace = true
+ ferrite-ui.workspace = true
+ ferrite-app.workspace = true
+diff --git a/firmware/src/tasks/aprs.rs b/firmware/src/tasks/aprs.rs
+index 514d665b..3c7999f8 100644
+--- a/firmware/src/tasks/aprs.rs
++++ b/firmware/src/tasks/aprs.rs
+@@ -50,7 +50,7 @@ enum Tx {
+ }
+ 
+ pub struct Aprs {
+-    on: bool,
++    on: DecoderKind,
+     last_s: u32,
+     tx: Tx,
+     /// The KISS TNC (chapter 26): the port's bytes in, the app's settings, the frames waiting to go (KISS-14), and
+@@ -71,7 +71,7 @@ pub struct Aprs {
+ impl Aprs {
+     pub fn new() -> Self {
+         let params = kiss::Params { tx_delay: TXDELAY_10MS, ..kiss::Params::default() };
+-        Aprs { on: false, last_s: u32::MAX, tx: Tx::Idle, kiss: kiss::Decoder::new(), params, kiss_q: KissQueue::new(), was: (false, false), kiss_at: None, access: kiss::Access::default(), clear: ClearWait::default(), seed: 0x2545_F491 }
++        Aprs { on: DecoderKind::Off, last_s: u32::MAX, tx: Tx::Idle, kiss: kiss::Decoder::new(), params, kiss_q: KissQueue::new(), was: (false, false), kiss_at: None, access: kiss::Access::default(), clear: ClearWait::default(), seed: 0x2545_F491 }
+     }
+ 
+     /// A byte from the KISS port, the cable or Bluetooth (KISS-6; TERM-2's route on the cable).
+@@ -168,8 +168,10 @@ impl Aprs {
+             (false, None, Tx::Idle) => Some(now_ms),
+             (false, at, _) => at,
+         };
+-        if decode != self.on && DSP.try_send(DspCmd::Decoder(if decode { DecoderKind::Afsk } else { DecoderKind::Off })).is_ok() {
+-            self.on = decode;
++        // Pager mode on channel 70 runs marine DSC; the two never want the slot together (Pager mode ends APRS's)
++        let kind = if decode { DecoderKind::Afsk } else if app.dsc_on() { DecoderKind::Dsc } else { DecoderKind::Off };
++        if kind != self.on && DSP.try_send(DspCmd::Decoder(kind)).is_ok() {
++            self.on = kind;
+         }
+         // Seconds since power-on from the 64-bit count, never going back: `now_ms / 1000` went back to 0 after 49.7
+         // days, and our messages being tried (APRS-13.6), a digipeat waiting and the beacon's timer then waited
+@@ -185,6 +187,10 @@ impl Aprs {
+                     app.acars_heard(store, f.bytes()); // ACARS-11: into its list; `acars` has the rest of its turn
+                     continue;
+                 }
++                Heard::Dsc(ref c) => {
++                    store.log(&app.dsc_hit(c));
++                    continue;
++                }
+                 // APRS-56: heard, not decoded; logged only with 0 5 9 8 on, read (no badge: a diagnosis, not news)
+                 Heard::Miss(m, peak) => {
+                     if app.settings().decode_log && ferrite_app::aprs_live::miss_logged(&m) {
+diff --git a/firmware/src/tasks/decode.rs b/firmware/src/tasks/decode.rs
+index 777e9f8d..06e8c651 100644
+--- a/firmware/src/tasks/decode.rs
++++ b/firmware/src/tasks/decode.rs
+@@ -54,7 +54,7 @@ impl Decode {
+             }
+         }
+         // DEC-23: the pager is the Radio task's now, on slot C's chip modem, at 0 4 2 5's speed
+-        let pager = if app.pager_wanted(live) { app.pager_baud() } else { 0 };
++        let pager = if app.pager_wanted(live) && !app.dsc_on() { app.pager_baud() } else { 0 };
+         if self.pager != Some(pager) && RADIO.try_send(RadioCmd::Pager(pager)).is_ok() {
+             self.pager = Some(pager);
+         }
+diff --git a/firmware/src/tasks/dsp.rs b/firmware/src/tasks/dsp.rs
+index ecfcaa56..98db6405 100644
+--- a/firmware/src/tasks/dsp.rs
++++ b/firmware/src/tasks/dsp.rs
+@@ -63,6 +63,8 @@ pub enum Heard {
+     Miss(uafsk::Miss, u16),
+     /// ACARS-11: an ACARS frame's bytes after SOH, up to its CRC. The decoders take turns in one slot, and so here.
+     Acars(Frame),
++    /// Marine DSC: a call whose ECC is good (`ferrite_core::dsc`).
++    Dsc(ferrite_core::dsc::Heard),
+ }
+ 
+ const _: () = assert!(ferrite_core::acarsrx::FRAME_MAX <= FRAME_MAX);
+@@ -456,6 +458,7 @@ fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap:
+         Found::SstvStart(_) | Found::SstvLine(..) | Found::SstvEnd(_) => sstv_found(f),
+         Found::Acars(b) => frame_found(b, true),
+         Found::Cw(c) => cw_found(c),
++        Found::Call(c) => dsc_found(c),
+     });
+     let at = since_cap.map(|s| s * 1_000 / ferrite_core::decoders::RATE_HZ);
+     if let Some(s) = since_cap {
+@@ -494,6 +497,17 @@ fn frame_found(b: &[u8], acars: bool) {
+     }
+ }
+ 
++/// Marine DSC: a call read here, once its ECC is good, so only its fields wait in the queue.
++#[inline(never)]
++fn dsc_found(c: &udsc::Call) {
++    if let Some(h) = c.ecc_ok.then(|| ferrite_core::dsc::read(c.symbols)).flatten() {
++        FRAMES.fetch_add(1, Relaxed);
++        if APRS_RX.try_send(Heard::Dsc(h)).is_err() {
++            DROPPED.fetch_add(1, Relaxed);
++        }
++    }
++}
++
+ #[inline(never)]
+ fn fx25_found(b: &uafsk::Fx25Block) {
+     if APRS_RX.try_send(Heard::Fx25(*b)).is_err() {
+-- 
+2.43.0
+

@@ -6,9 +6,9 @@ Open https://omarbinghalib.github.io/acars-live/ in Bluefy on an iPhone, or in a
 
 - **Aircraft:** ACARS messages, decoded where the layout is known, and a page per flight. Needs Ferrite 0.9.15.
 - **Map:** aircraft and APRS stations, at the positions they sent themselves.
-- **Spectrum:** the radio's band scope with a waterfall; pick a signal and listen. Needs Ferrite 0.9.16.
+- **Spectrum:** the radio's band scope with a waterfall; pick a signal and listen. No Ferrite release up to 0.9.18 sends this to a phone; the [unofficial marine build](firmware/) does.
 - **Team:** APRS stations with distance and direction, weather station readings, and messages. In this mode the radio itself can transmit (message replies, and beacons if set up).
-- **Pagers:** POCSAG pages, Morse IDs and the rest of the radio's event log.
+- **Signals:** POCSAG pages, Morse IDs, and ships' calls and distress alerts on marine channel 70 (these with the [unofficial marine build](firmware/) only).
 
 The page never keys the radio. Everything shown comes from the radio; the internet is used only for the map picture (OpenStreetMap tiles). What it hears is kept in the browser and sent nowhere.
 

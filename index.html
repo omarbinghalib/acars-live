@@ -53,6 +53,7 @@ input:not([type=checkbox]),select{font:16px/1 -apple-system,system-ui,sans-serif
 #flist{list-style:none;margin:0;padding:12px 16px 24px}
 .fl{display:block;width:100%;text-align:left;font-weight:400;line-height:1.4;padding:12px 14px;margin-bottom:10px;border:0;border-radius:12px}
 .s{margin-top:4px}
+.cards .sos{border:2px solid var(--bad)}
 .none{padding:24px 16px;color:var(--mut)}
 #map{height:calc(100vh - 280px);height:calc(100dvh - 280px);min-height:320px;background:#d4dadc;z-index:0}
 #mnote{padding:10px 16px;color:var(--mut)}
@@ -75,7 +76,7 @@ dd small{color:var(--mut);white-space:nowrap}
   <div class="top"><h1>Radio Live</h1><span id="batt" class="m"></span><button id="con" class="go">Connect</button></div>
   <div id="state" role="status">Not connected</div>
 </header>
-<nav aria-label="Sections"><button id="t-msgs" aria-pressed="true">Aircraft</button><button id="t-map" aria-pressed="false">Map</button><button id="t-spec" aria-pressed="false">Spectrum</button><button id="t-team" aria-pressed="false">Team</button><button id="t-pager" aria-pressed="false">Pagers</button></nav>
+<nav aria-label="Sections"><button id="t-msgs" aria-pressed="true">Aircraft</button><button id="t-map" aria-pressed="false">Map</button><button id="t-spec" aria-pressed="false">Spectrum</button><button id="t-team" aria-pressed="false">Team</button><button id="t-pager" aria-pressed="false">Signals</button></nav>
 <main id="v-msgs">
 <div class="job"><span id="jt-air"></span><button id="job-air" class="go">Start</button></div>
 <div class="two"><button id="a-msgs" aria-pressed="true">Messages</button><button id="a-flights" aria-pressed="false">Flights</button></div>
@@ -101,6 +102,7 @@ dd small{color:var(--mut);white-space:nowrap}
 <main id="v-spec" hidden>
 <div class="job"><span id="jt-spec"></span><button id="job-spec" class="go">Start</button></div>
   <div class="bar"><select id="place" aria-label="Band"></select></div>
+  <div class="note" id="specnote"></div>
   <canvas id="scope" role="img" aria-label="Spectrum, not running"></canvas>
   <div class="bar"><button id="left" aria-label="Lower frequencies">Lower</button><button id="right" aria-label="Higher frequencies">Higher</button><input id="cfreq" inputmode="decimal" aria-label="Centre frequency in MHz" value="121.000"><button id="gof">Go</button></div>
   <div class="job"><span id="marked"></span><button id="zoom" disabled>Zoom in</button><button id="listen" class="go" disabled>Listen</button></div>
@@ -113,11 +115,20 @@ dd small{color:var(--mut);white-space:nowrap}
   <ul id="tlist" class="cards"></ul><div id="chat"></div>
 </main>
 <main id="v-pager" hidden>
+<div class="two" style="padding-top:12px"><button id="s-pagers" aria-pressed="true">Pagers</button><button id="s-ships" aria-pressed="false">Ships</button></div>
+<div id="q-pagers">
 <div class="job"><span id="jt-pager"></span><button id="job-pager" class="go">Start</button></div>
   <div class="bar"><input id="pfreq" inputmode="decimal" placeholder="Frequency, MHz" aria-label="Pager frequency in MHz"><select id="pspeed" aria-label="Pager speed"><option>1200</option><option>2400</option><option>512</option></select><button id="cw" aria-pressed="false">Morse IDs: change</button></div>
   <div class="bar"><input id="pfind" type="search" placeholder="Search messages" aria-label="Search messages" style="flex:1"><button id="allcap" hidden></button></div>
   <div class="none" id="nopages"></div>
   <ul id="plist" class="cards"></ul>
+</div>
+<div id="q-ships" hidden>
+<div class="job"><span id="jt-ship"></span><button id="job-ship" class="go">Start</button></div>
+  <div class="note" id="shipnote"></div>
+  <div class="none" id="noships">Calls and distress alerts from ships appear here as the radio hears them, on marine channel 70.</div>
+  <ul id="slist" class="cards"></ul>
+</div>
 </main>
 <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="stitle" hidden>
   <div class="sh"><h2 id="stitle"></h2><button id="shut">Close</button></div>
@@ -267,7 +278,7 @@ pako/dist/pako.esm.mjs:
 "use strict";
 const AIRLINES={"0N":"North Star Air","0S":"Sideral","0V":"VASCO","2A":"Air Astra","2D":"Eastern Airlines","2F":"Azul Conecta","2I":"Star Peru","2J":"Air Burkina","2K":"Avianca Ecuador","2L":"Helvetic","2N":"NG Eagle","2O":"Island Air Service","2P":"PAL Express","2R":"Sunlight Air","2S":"Southwind Airlines","2T":"BermudAir","2W":"World2fly","3C":"Air Chathams","3E":"Electra Airways","3F":"FlyOne Armenia","3H":"Air Inuit","3J":"Jubba Airways","3L":"Air Arabia Abu Dhabi","3O":"Air Arabia Maroc","3R":"Divi Divi Air","3S":"AeroLogic","3T":"Tarco Aviation","3U":"Sichuan Airlines","3V":"ASL Airlines Belgium","3W":"Malawi Airlines","3X":"Japan Air Commuter","3Y":"My Indo Airlines","4A":"ATSA","4B":"Boutique Air","4C":"LATAM Colombia","4G":"Gazpromavia","4H":"Air Congo","4K":"Kenn Borek Air","4N":"Air North","4O":"Air Montenegro","4T":"Rise Air","4U":"XEJet","4W":"Allied Air","4Y":"Discover","4Z":"Airlink","5A":"Alpine Air Express","5D":"Aeromexico Connect","5F":"FlyOne","5G":"Shirak Avia","5H":"ASL Airlines Ireland","5J":"Cebu Pacific","5K":"Hi Fly","5L":"Liat Air","5N":"Smartavia","5O":"ASL Airlines France","5R":"Rutaca","5T":"Canadian North","5U":"TAG Airlines","5V":"Everts Air Cargo","5X":"UPS","5Y":"Atlas Air","5Z":"CemAir","6A":"Armenia Airways","6B":"TUI fly Nordic","6D":"Pelita Air","6E":"IndiGo","6H":"Israir","6J":"Solaseed Air","6L":"Hokkaido Air System","6R":"Aerounion","6Y":"SmartLynx","7C":"Jeju Air","7G":"StarFlyer","7H":"Ravn Alaska","7J":"Tajik Air","7L":"Silk Way West","7P":"Air Panama","7R":"RusLine","7S":"Ryan Air","7W":"Windrose","7Y":"Mann Yadanarpon","8B":"TransNusa","8C":"Air Transport Intl","8D":"FitsAir","8E":"Bering Air","8G":"Aero Dili","8H":"BH Air","8J":"EcoJet","8K":"K-Mile Air","8L":"Lucky Air","8M":"Myanmar Airways Intl","8P":"Pacific Coastal","8R":"Amelia","8T":"Air Tindi","8U":"Afriqiyah","8V":"Astral Aviation","8W":"Fly All Ways","8Y":"Isles of Scilly Skybus","8Z":"Congo Airways","9C":"Spring Airlines","9D":"Genghis Khan Airlines","9E":"Endeavor","9G":"Sun PhuQuoc Airways","9H":"Chang'an Airlines","9I":"Alliance Air","9K":"Cape Air","9M":"Central Mountain Air","9N":"Tropic Air","9P":"fly jinnah","9R":"Satena","9T":"ACT Airlines","9V":"Avior","9X":"Southern Airways Express","A2":"Animawings","A3":"Aegean","A4":"Azimuth","A5":"Air France Hop","A6":"Air Travel","A8":"Ameriflight","A9":"Georgian Airways","AA":"American","AC":"Air Canada","AD":"Azul","AE":"Mandarin Airlines","AF":"Air France","AG":"Aruba Airlines","AH":"Air Algerie","AI":"Air India","AK":"AirAsia","AL":"Malta Air","AM":"Aeromexico","AN":"Advanced Air","AP":"AlbaStar","AQ":"9 Air","AR":"Aerolineas Argentinas","AS":"Alaska","AT":"Royal Air Maroc","AV":"Avianca","AW":"Africa World Airlines","AY":"Finnair","AZ":"ITA Airways","B0":"La Compagnie","B2":"Belavia","B3":"Bhutan Airlines","B4":"Beond","B6":"JetBlue","B7":"UNI Air","B9":"Iran Airtour","BA":"British Airways","BB":"Seaborne Airlines","BC":"Skymark","BF":"French bee","BG":"Biman","BI":"Royal Brunei","BJ":"Nouvelair","BK":"Okay Airways","BL":"Pacific Airlines","BP":"Air Botswana","BQ":"SkyAlps","BR":"EVA Air","BS":"US-Bangla","BT":"airBaltic","BU":"flyCAA","BV":"Toki Air","BW":"Caribbean Airlines","BX":"Air Busan","BY":"TUI Airways","BZ":"Blue Dart","C2":"Mountain Air Cargo","C3":"Trade Air","C5":"CommuteAir","C6":"Centrum Air","C7":"Cinnamon Air","C8":"Cargolux Italia","CA":"Air China","CC":"Air Atlanta Icelandic","CD":"Corendon Dutch","CE":"Chalair","CF":"China Postal Airlines","CG":"PNG Air","CI":"China Airlines","CJ":"BA CityFlyer","CK":"China Cargo Airlines","CL":"Lufthansa CityLine","CM":"Copa","CQ":"Coastal Aviation","CS":"Chair Airlines","CU":"Cubana","CV":"Cargolux","CW":"Air Marshall Islands","CX":"Cathay Pacific","CY":"Cyprus Airways","CZ":"China Southern","D0":"DHL Air UK","D2":"Severstal","D7":"AirAsia X","D8":"Norwegian Air Sweden","D9":"Daallo Airlines","DA":"Daily Air","DD":"Nok Air","DE":"Condor","DG":"Cebgo","DI":"Marabu","DJ":"Star Air","DK":"Sunclass","DL":"Delta","DM":"Arajet","DN":"Dan Air","DO":"SKYhigh","DP":"Pobeda","DR":"Ruili Airlines","DS":"easyJet Switzerland","DT":"TAAG Angola","DV":"SCAT","DX":"DAT","DY":"Norwegian","DZ":"Donghai Airlines","E2":"Air Haifa","E4":"Enter Air","E5":"Air Arabia Egypt","E6":"Eurowings Europe","E7":"Estafeta","E9":"Iberojet","EA":"Emerald Airlines","EB":"Wamos Air","EC":"easyJet Europe","EH":"ANA Wings","EI":"Aer Lingus","EK":"Emirates","EM":"Empire Airlines","EN":"Air Dolomiti","EO":"Pegas Fly","EP":"Iran Aseman","ER":"SereneAir","ES":"Estelar","ET":"Ethiopian","EU":"Chengdu Airlines","EW":"Eurowings","EY":"Etihad","EZ":"Sun-Air","F2":"Safarilink","F3":"flyadeal","F8":"Flair","F9":"Frontier","FA":"FlySafair","FB":"Bulgaria Air","FC":"Link Airways","FD":"Thai AirAsia","FG":"Ariana","FH":"Freebird","FI":"Icelandair","FJ":"Fiji Airways","FK":"KF Cargo","FL":"Fly Lili","FM":"Shanghai Airlines","FN":"Fastjet Zimbabwe","FO":"Flybondi","FR":"Ryanair","FS":"FlyArystan","FU":"Fuzhou Airlines","FV":"Rossiya","FW":"IBEX Airlines","FX":"FedEx","FY":"Firefly","FZ":"flydubai","G3":"Gol","G4":"Allegiant","G5":"China Express","G6":"GlobalX","G7":"GoJet","G9":"Air Arabia","GA":"Garuda Indonesia","GB":"ABX Air","GE":"Lift","GF":"Gulf Air","GG":"Sky Lease Cargo","GI":"Air Central","GJ":"Loong Air","GK":"Jetstar Japan","GL":"Air Greenland","GM":"Tri-MG","GO":"ULS Airlines Cargo","GQ":"Sky Express","GR":"Aurigny","GS":"Tianjin Airlines","GT":"Air Guilin","GU":"Avianca Guatemala","GV":"Grant Aviation","GW":"GetJet","GX":"GX Airlines","GY":"Colorful Guizhou","GZ":"Air Rarotonga","H2":"Sky Airline","H3":"Harbour Air","H4":"HiSky Europe","H5":"CM Airlines","H6":"European Air Charter","H7":"HiSky","H8":"Sky Airline Peru","H9":"Himalaya Airlines","HA":"Hawaiian","HB":"Greater Bay Airlines","HC":"Air Senegal","HD":"Air Do","HF":"Air Cote d'Ivoire","HH":"Qanot Sharq","HM":"Air Seychelles","HN":"Heston Airlines","HO":"Juneyao Air","HP":"Amapola Flyg","HT":"Tianjin Air Cargo","HU":"Hainan Airlines","HV":"Transavia","HX":"Hong Kong Airlines","HY":"Uzbekistan Airways","HZ":"Aurora","I2":"Iberia Express","I3":"ATA Airlines","I7":"IndiaOne Air","I8":"Izhavia","I9":"Central Airlines","IA":"Iraqi Airways","IB":"Iberia","IC":"Fly91","ID":"Batik Air","IE":"Solomon Airlines","IF":"Fly Baghdad","II":"IBC Airways","IJ":"Spring Japan","IK":"Air Kiribati","IL":"Trigana Air","IN":"NAM Air","IO":"IrAero","IQ":"Qazaq Air","IR":"Iran Air","IS":"Sepehran Airlines","IT":"Tigerair Taiwan","IU":"Super Air Jet","IW":"Wings Air","IX":"Air India Express","IY":"Yemenia","IZ":"Arkia","J2":"AZAL","J4":"Badr Airlines","J5":"Alaska Seaplanes","J7":"Afrijet","J9":"Jazeera Airways","JA":"JetSMART","JD":"Beijing Capital","JG":"JD Airlines","JH":"Fuji Dream Airlines","JI":"Meraj Airlines","JJ":"LATAM Brasil","JK":"AerCaribe","JL":"Japan Airlines","JM":"Jambojet","JP":"Jettime","JQ":"Jetstar","JR":"Joy Air","JS":"Air Koryo","JT":"Lion Air","JU":"Air Serbia","JV":"Bearskin","JX":"Starlux","JY":"InterCaribbean","JZ":"JetSMART Peru","K3":"Taquan Air","K4":"Kalitta Air","K6":"Air Cambodia","K7":"Mingalar","K9":"Kalitta Charters","KB":"Drukair","KC":"Air Astana","KD":"Western Global","KE":"Korean Air","KG":"Denver Air Connection","KH":"Aloha Air Cargo","KJ":"Air Incheon","KL":"KLM","KM":"KM Malta Airlines","KN":"China United","KO":"Alaska Central Express","KP":"ASKY","KQ":"Kenya Airways","KR":"Cambodia Airways","KT":"AirAsia Cambodia","KU":"Kuwait Airways","KV":"KrasAvia","KX":"Cayman Airways","KY":"Kunming Airlines","KZ":"Nippon Cargo Airlines","L2":"Lynden Air Cargo","L5":"Lufttransport","L6":"Mauritania Airlines","L7":"LATAM Cargo Colombia","LA":"LATAM","LD":"Air Hong Kong","LF":"Contour","LG":"Luxair","LH":"Lufthansa","LJ":"Jin Air","LK":"Lao Skyway","LL":"Level","LM":"Loganair","LN":"Libyan Airlines","LO":"LOT","LP":"LATAM Peru","LR":"Avianca Costa Rica","LS":"Jet2","LW":"Lauda Europe","LX":"Swiss","LY":"El Al","M0":"Aero Mongolia","M3":"LATAM Cargo Brasil","M4":"Poste Air Cargo","M5":"Kenmore Air","M6":"Amerijet","MB":"MNG Airlines","MD":"Madagascar Airlines","ME":"MEA","MF":"Xiamen Airlines","MH":"Malaysia Airlines","MI":"Freebird Europe","MK":"Air Mauritius","ML":"Sky Mali","MM":"Peach","MN":"Asman Airlines","MO":"Calm Air","MP":"Martinair","MQ":"Envoy","MR":"Hunnu Air","MS":"EgyptAir","MU":"China Eastern","MW":"Mokulele","MX":"Breeze","MY":"Mas Air","MZ":"Amakusa Airlines","N0":"Norse Atlantic","N2":"Aero Contractors","N3":"Volaris El Salvador","N4":"Nordwind","N5":"Nolinor Aviation","N7":"Norra","N8":"National Airlines","N9":"Shree Airlines","NB":"Berniq Airways","NC":"Northern Air Cargo","NE":"Nesma Airlines","NF":"Air Vanuatu","NH":"ANA","NI":"TAP Express","NK":"Spirit","NM":"Air Moana","NO":"Neos","NP":"Nile Air","NQ":"Air Japan","NR":"Manta Air","NS":"Hebei Airlines","NT":"Binter","NU":"Japan Transocean Air","NV":"Karun Airlines","NX":"Air Macau","NZ":"Air New Zealand","O3":"SF Airlines","O8":"Marathon Airlines","OA":"Olympic Air","OB":"BoA","OC":"Oriental Air Bridge","OD":"Batik Air Malaysia","OF":"Overland Airways","OG":"Originair","OH":"PSA","OI":"Hinterland Aviation","OL":"Samoa Airways","OM":"MIAT","ON":"Nauru Airlines","OO":"SkyWest","OP":"PassionAir","OQ":"Chongqing Airlines","OR":"TUI fly Netherlands","OS":"Austrian","OU":"Croatia Airlines","OV":"SalamAir","OW":"Skyward Express","OY":"Omni Air","OZ":"Asiana","P0":"Proflight Zambia","P2":"Airkenya Express","P4":"Air Peace","P5":"Wingo","P6":"Pascan","P8":"SprintAir","P9":"Asia Pacific Airlines","PA":"airblue","PB":"PAL Airlines","PC":"Pegasus","PD":"Porter","PE":"People's","PF":"AirSial","PG":"Bangkok Airways","PI":"Polar Airlines","PJ":"Air Saint-Pierre","PK":"PIA","PL":"Southern Air Charter","PM":"Canaryfly","PN":"West Air","PO":"Polar Air Cargo","PQ":"SkyUp","PR":"Philippine Airlines","PT":"Piedmont","PU":"Plus Ultra","PV":"St Barth Commuter","PW":"Precision Air","PX":"Air Niugini","PY":"Surinam Airways","PZ":"LATAM Paraguay","Q2":"Maldivian","Q3":"Anguilla Air Services","Q6":"Volaris Costa Rica","Q8":"Trans Air Congo","Q9":"Green Africa","QB":"Qeshm Air","QC":"Camair-Co","QE":"Express Freighters Aus","QF":"Qantas","QG":"Citilink","QH":"Bamboo Airways","QI":"Ibom Air","QK":"Jazz","QL":"Laser","QN":"Skytrans","QO":"Quikjet","QP":"Akasa Air","QQ":"Alliance Airlines","QR":"Qatar Airways","QS":"Smartwings","QT":"Avianca Cargo","QV":"Lao Airlines","QW":"Qingdao Airlines","QX":"Horizon","QY":"European Air Transport","QZ":"Indonesia AirAsia","R2":"Transair","R3":"Yakutia","R4":"Rano Air","R5":"Jordan Aviation","RA":"Nepal Airlines","RB":"Syrian Air","RC":"Atlantic Airways","RF":"Aero K","RH":"Hong Kong Air Cargo","RJ":"Royal Jordanian","RK":"Ryanair UK","RN":"Eswatini Air","RO":"TAROM","RQ":"Kam Air","RR":"Buzz","RS":"Air Seoul","RT":"UVT Aero","RV":"Air Canada Rouge","RX":"Riyadh Air","RY":"Jiangxi Air","RZ":"Sansa","S0":"Aerolineas Sosa","S4":"Azores Airlines","S5":"Star Air","S6":"Sunrise Airways","S7":"S7 Airlines","S8":"Sounds Air","SA":"South African","SB":"Aircalin","SC":"Shandong Airlines","SD":"Sudan Airways","SF":"Domestic Airlines","SG":"SpiceJet","SH":"Sharp Airlines","SI":"Blue Islands","SJ":"Sriwijaya Air","SK":"SAS","SL":"Thai Lion Air","SM":"Air Cairo","SN":"Brussels Airlines","SP":"SATA Air Acores","SQ":"Singapore Airlines","SR":"Sundair","SS":"Corsair","ST":"Air Thanlwin","SU":"Aeroflot","SV":"Saudia","SY":"Sun Country","SZ":"Somon Air","T2":"West Atlantic Sweden","T5":"Turkmenistan Airlines","T7":"Twin Jet","T9":"Turpial Airlines","TB":"TUI fly Belgium","TC":"Air Tanzania","TF":"Braathens","TG":"Thai","TH":"Raya Airways","TI":"Tailwind Airlines","TJ":"Tradewind Aviation","TK":"Turkish Airlines","TL":"Airnorth","TM":"LAM","TN":"Air Tahiti Nui","TO":"Transavia France","TP":"TAP Air Portugal","TR":"Scoot","TS":"Air Transat","TU":"Tunisair","TV":"Tibet Airlines","TW":"T'way Air","TX":"Air Caraibes","TY":"Air Caledonie","U2":"easyJet","U4":"Buddha Air","U6":"Ural Airlines","U8":"TUS Airways","UA":"United","UB":"Myanmar National","UC":"LATAM Cargo Chile","UD":"UR Airlines","UG":"Tunisair Express","UI":"Auric Air","UJ":"AlMasria","UL":"SriLankan","UM":"Air Zimbabwe","UN":"United Nigeria","UO":"HK Express","UP":"Bahamasair","UQ":"Urumqi Air","UR":"Uganda Airlines","UT":"UTair","UU":"Air Austral","UX":"Air Europa","UZ":"Buraq Air","V0":"Conviasa","V3":"Carpatair","V4":"Vieques Air Link","V5":"Aerovias DAP","V7":"Volotea","V8":"ATRAN","VA":"Virgin Australia","VB":"Viva Aerobus","VE":"Clic","VF":"AJet","VI":"Volga-Dnepr","VJ":"Vietjet","VK":"ValueJet","VL":"Lufthansa City Airlines","VM":"Max Air","VN":"Vietnam Airlines","VP":"Villa Air","VQ":"Novoair","VR":"Cabo Verde Airlines","VS":"Virgin Atlantic","VT":"Air Tahiti","VU":"Vietravel Airlines","VY":"Vueling","VZ":"Thai Vietjet","W3":"Arik Air","W4":"Wizz Air Malta","W5":"Mahan Air","W6":"Wizz Air","W8":"Cargojet","W9":"Wizz Air UK","WA":"KLM Cityhopper","WB":"RwandAir","WD":"Modern Logistics","WE":"Parata Air","WF":"Wideroe","WI":"White Airways","WJ":"JetSMART Argentina","WK":"Edelweiss","WL":"World Atlantic Airlines","WM":"Winair","WN":"Southwest","WP":"Wasaya Airways","WR":"WestJet Encore","WS":"WestJet","WT":"Swiftair","WU":"Western Air","WV":"FlyNamibia","WW":"Venezolana","WX":"CityJet","WY":"Oman Air","WZ":"Red Wings","X3":"TUIfly","X5":"Air Europa Express","X9":"Avion Express","XC":"Corendon","XE":"JSX","XH":"Fly Cham","XJ":"Thai AirAsia X","XK":"Air Corsica","XL":"LATAM Ecuador","XM":"J-Air","XN":"Mexicana","XP":"Avelo","XQ":"SunExpress","XR":"Corendon Europe","XY":"flynas","XZ":"Aeroitalia","Y2":"Air Century","Y4":"Volaris","Y7":"NordStar","Y8":"Suparna Airlines","Y9":"Kish Air","YC":"Yamal","YG":"YTO Cargo Airlines","YK":"Avia Traffic","YL":"Libyan Wings","YN":"Air Creebec","YP":"Air Premia","YQ":"TAR Aerolineas","YT":"Yeti Airlines","YU":"euroAtlantic","YV":"Mesa","YW":"Air Nostrum","YX":"Republic","Z2":"Philippines AirAsia","ZA":"Sky Angkor Airlines","ZB":"Air Albania","ZD":"Ewa Air","ZE":"Eastar Jet","ZF":"Azur Air","ZG":"ZIPAIR","ZH":"Shenzhen Airlines","ZL":"Rex","ZN":"Zambia Airways","ZP":"Paranair","ZQ":"German Airways","ZR":"Aviacon Zitotrans","ZT":"Titan Airways","ZV":"Zagros Airlines","ZW":"Air Wisconsin"};
 const SERVICE=0xFFE0, DATA=0xFFE1, CHUNK=20, PACE=25;
-const T={HELLO:1,AUTH:4,KEY:0x30,UI:0x33,ACARS:0x39,SUB:0x50,EVENT:0x51,LOG:0x40,HEARD:0x52,MSGS:0x53,CMD:0x31,STATE:0x34,TUNE:0x35,SCOPE:0x3C,SLOT:0x16}, EV_ACARS=8, SUB_ALL=64|1|2|8;
+const T={HELLO:1,AUTH:4,KEY:0x30,UI:0x33,ACARS:0x39,SUB:0x50,EVENT:0x51,LOG:0x40,HEARD:0x52,MSGS:0x53,CMD:0x31,EXTRAS:0x7E,STATE:0x34,TUNE:0x35,SCOPE:0x3C,SLOT:0x16}, EV_ACARS=8, SUB_ALL=64|1|2|8;
 const $=id=>document.getElementById(id), sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const chars=a=>String.fromCharCode(...a);
 const u16=(b,i)=>b[i]|b[i+1]<<8, u32=(b,i)=>(b[i]|b[i+1]<<8|b[i+2]<<16|b[i+3]<<24)>>>0;
@@ -555,6 +566,7 @@ async function open(){
     }catch{if(++miss>1&&dev)dev.gatt.disconnect()}
   },4000);
   $("con").textContent="Disconnect";$("con").className="";
+  {const x=await ask(T.EXTRAS);extras=x.st?"":text(x.p);canScope=!(await ask(T.SCOPE)).st}
   await radioState();await pull(true);readStores();
 }
 async function lost(){
@@ -711,6 +723,8 @@ function drawMap(){
     k.setLatLng(w.g).setIcon(icon(f,w)).setPopupContent(card(f));
   }
   mapTeam(pts,keep);
+  for(const r of ships()){if(!okPos(r.g)||Date.now()-r.at>864e5)continue;pts.push(r.g);const m=mmsi(r.id),d=el("div","pop");d.append(el("b","",m.kind+" "+m.s),el("div","t",safe(r.text)),el("div","m",ago(r.at)));
+    L.circleMarker(r.g,{radius:9,color:r.x===3?"#b00020":"#0b5cad",fillOpacity:.7,weight:2}).bindPopup(d).addTo(layer)}
   for(const[k,m]of marks)if(!keep.has(k)){m.remove();marks.delete(k)}
   for(const[c,list]of ports){
     const d=el("div","pop");d.append(el("b","",portName(c)));
@@ -741,14 +755,15 @@ function go(t){
   if(tab==="spec"&&t!=="spec"&&scopeOn&&ch){ask(T.SCOPE,[0]).then(()=>{scopeOn=false;return radioState()}).catch(()=>{});scopeOn=false}
   tab=t;for(const n of TABS){$("v-"+n).hidden=n!==t;$("t-"+n).setAttribute("aria-pressed",n===t)}refresh();window.scrollTo(0,0);
 }
-function refresh(){({msgs:air==="msgs"?draw:drawFlights,map:drawMap,spec:drawSpec,team:drawTeam,pager:drawPages})[tab]();status();if(shown)drawSheet()}
+function refresh(){({msgs:air==="msgs"?draw:drawFlights,map:drawMap,spec:drawSpec,team:drawTeam,pager:drawSignals})[tab]();status();if(shown)drawSheet()}
 for(const n of TABS)$("t-"+n).onclick=()=>go(n);
 for(const n of["msgs","flights"])$("a-"+n).onclick=()=>{air=n;for(const k of["msgs","flights"]){$("p-"+k).hidden=k!==n;$("a-"+k).setAttribute("aria-pressed",k===n)}refresh()};
 /* ---- the radio's jobs: one tap switches it, over the link, with no keys to press on it ---- */
 const text=a=>new TextDecoder("latin1").decode(Uint8Array.from(a)), S32=(b,i)=>u32(b,i)|0, B4=v=>[v&255,v>>8&255,v>>16&255,v>>>24&255], B2=v=>[v&255,v>>8&255];
 const mhzOf=f=>(f/1e5).toFixed(f%10?5:f%100?4:3).replace(/(\.\d{3}\d*?)0+$/,"$1");
 let rs=null,job="",switching=false,scopeOn=false,spec=null;
-const HOWTO={air:"Aircraft messages",spec:"Live spectrum",team:"Team map",pager:"Pager messages"};
+const HOWTO={air:"Aircraft messages",spec:"Live spectrum",team:"Team map",pager:"Pager messages",ship:"Ship calls"},CH70=15652500;
+let extras="",canScope=true;
 async function radioState(){
   const r=await ask(T.STATE);if(r.st||r.p.length<103)return;
   const p=r.p,slot=i=>{const o=16+i*29;return{fl:p[o],f:u32(p,o+5),mode:p[o+9],dbm:p[o+11]|p[o+12]<<8,name:text(p.slice(o+13,o+29)).replace(/\0.*$/,"")}};
@@ -759,13 +774,15 @@ async function radioState(){
 let meFromPhone=false;
 function status(){
   const c=rs&&rs.s[2],a=rs&&rs.s[rs.active<3?rs.active:0];
-  job=hd&&hd.on?"air":scopeOn?"spec":rs&&rs.fl&16?"pager":c&&c.fl&16&&!(rs.fl&32)?"team":"";
-  if(ch&&!switching)say(job==="air"?"Listening for aircraft on "+hd.mhz+" MHz":job==="spec"?"Sweeping the spectrum":job==="pager"?"Listening for pagers on "+mhzOf(c.f)+" MHz":job==="team"?"Team tracking on "+mhzOf(c.f)+" MHz":a?"Normal radio on "+mhzOf(a.f)+" MHz":"Connected","ok");
+  job=hd&&hd.on?"air":scopeOn?"spec":rs&&rs.fl&16?(c.f===CH70?"ship":"pager"):c&&c.fl&16&&!(rs.fl&32)?"team":"";
+  if(ch&&!switching)say(job==="air"?"Listening for aircraft on "+hd.mhz+" MHz":job==="spec"?"Sweeping the spectrum":job==="ship"?"Listening for ships on channel 70":job==="pager"?"Listening for pagers on "+mhzOf(c.f)+" MHz":job==="team"?"Team tracking on "+mhzOf(c.f)+" MHz":a?"Normal radio on "+mhzOf(a.f)+" MHz":"Connected","ok");
   $("batt").textContent=rs?"Battery "+rs.bat+"%":"";
-  for(const[v,j]of[["air","air"],["spec","spec"],["team","team"],["pager","pager"]]){
-    const b=$("job-"+v),on=job===j;b.disabled=!ch||switching;b.textContent=on?"Stop":"Start";b.className=on?"":"go";
-    $("jt-"+v).textContent=HOWTO[j]+(on?": on":!ch?": connect the radio first":": off");
+  for(const[v,j]of[["air","air"],["spec","spec"],["team","team"],["pager","pager"],["ship","ship"]]){
+    const b=$("job-"+v),on=job===j;const no=ch&&(j==="spec"&&!canScope||j==="ship"&&!extras.includes("marine-dsc"));b.disabled=!ch||switching||no;b.textContent=on?"Stop":"Start";b.className=on?"":"go";
+    $("jt-"+v).textContent=HOWTO[j]+(on?": on":!ch?": connect the radio first":no?": not in this firmware":": off");
   }
+  $("specnote").textContent=ch&&!canScope?"No Ferrite release up to 0.9.18 can send its spectrum to a phone. The unofficial marine build can.":"";
+  $("shipnote").textContent=ch&&!extras.includes("marine-dsc")?"This needs the unofficial marine build of Ferrite on the radio.":"Receive only. Don't rely on it for safety at sea.";
 }
 const why=r=>{const t=text(r.p||[]).replace(/[^\x20-\x7e]/g," ").trim();return t?"The radio said: "+t:"The radio refused that"};
 /** Home on the radio, whatever is open there: BACK held, as on its keypad. */
@@ -784,13 +801,14 @@ async function doJob(j,on=true){
   try{
     if(scopeOn){await ask(T.SCOPE,[0]);scopeOn=false}
     await home();
-    if(!on){if(j==="team"||j==="pager")await set("0 5 3","Off")}
+    if(!on){if(j==="team"||j==="pager"||j==="ship")await set("0 5 3","Off")}
     else if(j==="air"){for(const k of[6,17,12,19]){const r=await ask(T.KEY,[k,2],true);if(r.st)throw Error(why(r));await sleep(250)}}   // MENU 0 3 8
     else if(j==="team")await set("0 5 3","On");
     else if(j==="pager"){
       const f=parseFloat($("pfreq").value);if(!(f>=18&&f<=1300))throw Error("Type the pager frequency in MHz first");
       await set("0 4 2 3",f.toFixed(5));await set("0 4 2 5",$("pspeed").value);await set("0 4 2 2","On");
       try{localStorage.setItem("acars-live-pager",$("pfreq").value+" "+$("pspeed").value)}catch{}
+    }else if(j==="ship"){await set("0 4 2 3","156.52500");await set("0 4 2 2","On")
     }else if(j==="spec"){await stopScan();await sweep()}
     await sleep(500);
     const h=await ask(T.ACARS);if(!h.st)head(h.p);
@@ -805,7 +823,7 @@ let view={c:12100000,step:2500,bars:240},mark=0,fall=[],waiters=[];
 const at=(i,s=spec)=>s.c+(i*s.per-Math.floor(s.bars/2))*s.step;
 async function sweep(){
   const r=await ask(T.SCOPE,[1,...B4(view.c),...B2(view.step),view.bars]);
-  if(r.st)throw Error(r.st===9?why(r):"Update the radio to Ferrite 0.9.16 or newer for the live spectrum");
+  if(r.st)throw Error(r.st===9?why(r):"This Ferrite can't send its spectrum to a phone");
   scopeOn=true;spec=null;fall=[];
 }
 function onScope(p){
@@ -961,8 +979,26 @@ const sameRec=(a,b)=>a.seq===b.seq&&a.src===b.src&&a.id===b.id&&a.text===b.text;
 function putRec(r){if(r.src===0||r.src===7||heardLog.some(q=>sameRec(q,r)))return false;heardLog.push(r);heardLog.sort((a,b)=>b.at-a.at||b.seq-a.seq);heardLog.length=Math.min(heardLog.length,400);return true}
 const whole=r=>r.fl&4?r.text+heardLog.filter(q=>q.fl&8&&q.id===r.id&&q.src===r.src&&q.seq>r.seq&&q.seq<r.seq+12).sort((a,b)=>a.seq-b.seq).filter((q,i,a)=>a.findIndex(z=>(z.fl>>4&3)===(q.fl>>4&3))===i).map(q=>q.text).join(""):r.text;
 let only1=null;
+const FLAG={403:"Saudi Arabia",408:"Bahrain",412:"China",413:"China",414:"China",419:"India",422:"Iran",425:"Iraq",447:"Kuwait",461:"Oman",463:"Pakistan",466:"Qatar",470:"UAE",471:"UAE",477:"Hong Kong",538:"Marshall Islands",563:"Singapore",564:"Singapore",565:"Singapore",566:"Singapore",636:"Liberia",637:"Liberia",209:"Cyprus",210:"Cyprus",212:"Cyprus",215:"Malta",229:"Malta",248:"Malta",249:"Malta",256:"Malta",232:"UK",233:"UK",234:"UK",235:"UK",219:"Denmark",220:"Denmark",257:"Norway",258:"Norway",259:"Norway",237:"Greece",239:"Greece",240:"Greece",241:"Greece",308:"Bahamas",309:"Bahamas",311:"Bahamas",351:"Panama",352:"Panama",353:"Panama",354:"Panama",355:"Panama",356:"Panama",357:"Panama",370:"Panama",371:"Panama",372:"Panama",373:"Panama",374:"Panama"};
+/** An MMSI's kind and flag: 00 starts a coast station's, 0 a group's; the country is the next three digits. */
+const mmsi=n=>{const s=String(n).padStart(9,"0"),coast=s.startsWith("00"),grp=!coast&&s[0]==="0";return{s,kind:coast?"Coast station":grp?"Group":"Vessel",flag:FLAG[s.slice(coast?2:grp?1:0).slice(0,3)]||""}};
+const URG=["Routine","Safety","Urgency","Distress"];
+const ships=()=>heardLog.filter(r=>r.src===3);
+function drawShips(){
+  const l=ships();$("noships").hidden=l.length>0;
+  $("slist").replaceChildren(...l.slice(0,200).map(r=>{
+    const li=el("li",r.x===3?"sos":""),a=el("div","a"),m=mmsi(r.id);
+    a.append(el("b","",m.kind+" "+m.s),el("time","",new Date(r.at).toLocaleString([],{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",hour12:false})));
+    li.append(a,el("div","t",safe(r.text||URG[r.x]||"Call")),table([["Flag",m.flag],["Priority",URG[r.x]],["Position",okPos(r.g)?pos(Math.abs(r.g[0]),r.g[0]<0?"S":"N",Math.abs(r.g[1]),r.g[1]<0?"W":"E"):""],["Distance",okPos(r.g)&&me?far(km(me,r.g))+" "+compass(bearing(me,r.g)):""]].filter(q=>q[1])));
+    if(okPos(r.g)){const b=el("button","","Show on map");b.onclick=()=>{go("map");map.setView(r.g,9)};li.append(b)}
+    return li;
+  }));
+}
+let sig="pagers";
+const drawSignals=()=>sig==="ships"?drawShips():drawPages();
+for(const n of["pagers","ships"])$("s-"+n).onclick=()=>{sig=n;for(const k of["pagers","ships"]){$("q-"+k).hidden=k!==n;$("s-"+k).setAttribute("aria-pressed",k===n)}refresh()};
 function drawPages(){
-  const q=$("pfind").value.trim().toLowerCase(),l=heardLog.filter(r=>!(r.fl&8)&&(only1==null||r.src===1&&r.id===only1)&&(!q||(whole(r)+" "+r.id+" "+r.name).toLowerCase().includes(q)));
+  const q=$("pfind").value.trim().toLowerCase(),l=heardLog.filter(r=>!(r.fl&8)&&r.src!==3&&(only1==null||r.src===1&&r.id===only1)&&(!q||(whole(r)+" "+r.id+" "+r.name).toLowerCase().includes(q)));
   $("nopages").hidden=l.length>0;$("nopages").textContent=heardLog.length?"Nothing matches.":"Pager messages, Morse callsigns, weather alerts and touch tones appear here as the radio hears them.";
   $("allcap").hidden=only1==null;$("allcap").textContent="Show all, not only "+only1;
   $("plist").replaceChildren(...l.slice(0,200).map(r=>{
@@ -995,7 +1031,7 @@ function onEvent(p){
   else if(k===2||k===3){putMsg(message(b,2)[0]);saveAll();if(tab==="team")refresh()}
   else if(k===5){if(putRec(record(b,0)[0])){saveAll();if(tab==="pager")refresh()}}
 }
-for(const j of["air","spec","team","pager"])$("job-"+j).onclick=()=>doJob(j,job!==j);
+for(const j of["air","spec","team","pager","ship"])$("job-"+j).onclick=()=>doJob(j,job!==j);
 $("shut").onclick=shut;addEventListener("keydown",e=>{if(e.key==="Escape"&&shown)shut()});
 setInterval(()=>{if(!document.hidden&&(tab==="map"||tab==="team"||tab==="msgs"&&air==="flights"))refresh()},30000);
 
