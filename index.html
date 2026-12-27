@@ -6,12 +6,14 @@
 <title>ACARS Live</title>
 <!-- Unofficial viewer for a radio running Ferrite 0.9.15 or newer. Not made or supported by the Ferrite project.
      Reads the radio's decoded ACARS list over Bluetooth (link message 0x39, event 8). Receive only: it never keys PTT.
+     Everything about a flight comes from the radio. The internet is used only for the map picture (OpenStreetMap tiles).
      Needs a browser with Web Bluetooth (Bluefy on iPhone) and an https address. -->
+<link rel="stylesheet" href="vendor/leaflet.css">
 <style>
 :root{--bg:#10151b;--card:#19212a;--ink:#edf1f4;--mut:#9aa8b5;--line:#2b3641;--amber:#ffb84d;--ok:#6fd49a;--bad:#ff8a80}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,system-ui,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
-header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(12px + env(safe-area-inset-top)) 16px 12px;z-index:1}
+header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(12px + env(safe-area-inset-top)) 16px 12px;z-index:1100}
 .top{display:flex;align-items:center;gap:12px}
 h1{font-size:20px;margin:0;flex:1}
 button{font:600 16px/1 inherit;font-family:inherit;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
@@ -33,6 +35,27 @@ dl{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 12px;m
 summary{color:var(--mut);min-height:44px;line-height:44px}
 .badc{color:var(--bad)}
 #empty{padding:24px 16px;color:var(--mut)}
+nav{display:flex;gap:6px;margin-top:10px}
+nav button{flex:1;padding:0 6px}nav button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.name{all:unset;flex:1;font-size:19px;font-weight:700;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px;cursor:pointer;min-height:44px;display:flex;align-items:center;overflow-wrap:anywhere}
+.name:focus-visible,button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+#flist{list-style:none;margin:0;padding:12px 16px 24px}
+.fl{display:block;width:100%;text-align:left;font-weight:400;line-height:1.4;padding:12px 14px;margin-bottom:10px;border:0;border-radius:12px}
+.s{margin-top:4px}
+.none{padding:24px 16px;color:var(--mut)}
+#map{height:calc(100vh - 290px);height:calc(100dvh - 290px);min-height:320px;background:#d4dadc;z-index:0}
+#mnote{padding:10px 16px;color:var(--mut)}
+.leaflet-container{font:inherit;font-size:14px}.leaflet-container .leaflet-control-attribution{font-size:11px}
+.pl{position:relative;width:30px;height:30px}
+.pl svg{fill:#c25a00;stroke:#fff;stroke-width:1.5;display:block}.pl.old{opacity:.6}
+.pl span{position:absolute;left:32px;top:6px;background:#10151b;color:#fff;font:600 12px/1 -apple-system,system-ui,sans-serif;padding:3px 5px;border-radius:4px;white-space:nowrap}
+.pop{font-size:15px;line-height:1.4}.pop b{font-size:18px}.pop .t{color:#8a4000}.pop .m{color:#555}.pop button{margin-top:8px;width:100%}
+#sheet{position:fixed;inset:0;background:var(--bg);z-index:2000;overflow:auto;-webkit-overflow-scrolling:touch}
+.sh{position:sticky;top:0;background:var(--bg);display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;border-bottom:1px solid var(--line)}
+.sh h2{flex:1;margin:0;font-size:22px}
+#sbody{padding:4px 16px 32px}#sbody h3{font-size:17px;margin:26px 0 6px}#sbody p{margin:8px 0}#sbody a{color:var(--amber);display:inline-flex;min-height:44px;align-items:center}
+dd small{color:var(--mut);white-space:nowrap}
+.raw{border-top:1px solid var(--line)}.raw summary{color:var(--ink);white-space:pre-wrap;line-height:1.4;padding:11px 0}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -40,14 +63,33 @@ summary{color:var(--mut);min-height:44px;line-height:44px}
 <header>
   <div class="top"><h1>ACARS Live</h1><button id="con" class="go">Connect</button></div>
   <div id="state" role="status">Not connected</div>
+  <button id="start" style="margin-top:8px;width:100%" hidden>Start listening</button>
+  <nav><button id="t-msgs" aria-pressed="true">Messages</button><button id="t-flights" aria-pressed="false">Flights</button><button id="t-map" aria-pressed="false">Map</button></nav>
 </header>
+<main id="v-msgs">
 <div class="bar">
-  <button id="start" hidden>Start listening</button>
   <label><input type="checkbox" id="only"> Text only</label>
   <button id="copy">Copy log</button><button id="clear">Clear</button>
 </div>
 <div id="empty">Turn on Bluetooth on the radio (MENU 0 9 2 1), then tap Connect and choose the radio, which may appear as "walkie-talkie".</div>
 <ul id="list"></ul>
+</main>
+<main id="v-flights" hidden>
+  <div class="none" id="noflights">Flights appear here once your radio hears them.</div>
+  <ul id="flist"></ul>
+</main>
+<main id="v-map" hidden>
+  <div id="map"></div>
+  <div id="mnote" role="status"></div>
+  <div class="bar"><button id="fit">Show all</button><button id="locate">Where am I</button>
+</div>
+</main>
+<section id="sheet" role="dialog" aria-modal="true" aria-labelledby="stitle" hidden>
+  <div class="sh"><h2 id="stitle"></h2><button id="shut">Close</button></div>
+  <div id="sbody"></div>
+</section>
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/airports.js"></script>
 <script>/*LIB*/
 /* @airframes/acars-decoder 1.22.1
 MIT License
@@ -295,7 +337,7 @@ async function pull(full=false){
         }else log.push(m);
       }
       log.sort((a,b)=>b.at-a.at);log.length=Math.min(log.length,MAX);
-      save();draw();
+      save();refresh();
     }while(again&&ch);
   }catch(e){if(ch)say(e.message,"bad")}
   finally{pulling=false}
@@ -345,8 +387,42 @@ function readable(t){
   if(x=t.match(/\bTAT ?([+-]?\d{1,2})\b/))add("Total air temperature",+x[1]+" °C");
   if(x=t.match(/\b(?:WIND|WND) ?(\d{3})\/(\d{2,3})\b/))add("Wind","from "+x[1]+"° at "+ +x[2]+" knots");
   if(x=t.match(/\bQNH ?(\d{4})\b/))add("Altimeter setting (QNH)",+x[1]+" hPa");
+  for(const[re,n,u]of[["GWT?|GRWT|GROSS WEIGHT","Gross weight"," (units not given)"],["ZFW","Zero fuel weight"," (units not given)"],["TOW","Takeoff weight"," (units not given)"],["FF|FUEL FLOW","Fuel flow"," (units not given)"],
+    ["EGT","Exhaust gas temperature"," °C"],["N1","Fan speed (N1)"," %"],["N2","Core speed (N2)"," %"],["EPR","Engine pressure ratio",""],["OIL ?QTY","Oil quantity"," (units not given)"],["OIL ?TEMP","Oil temperature"," °C"],["OIL ?PRESS?","Oil pressure"," (units not given)"],
+    ["GS","Ground speed"," knots"],["TAS","True airspeed"," knots"],["IAS|CAS","Indicated airspeed"," knots"],["HDG","Heading","°"],["TRK","Track","°"]])
+    if(x=t.match(RegExp("\\b(?:"+re+")[ :=\\/]{1,2}([+-]?\\d+(?:\\.\\d+)?(?:[\\/ ]\\d+\\.\\d+)?)(?![\\d.])")))add(n,x[1]+u);
+  if(x=t.match(/\b(?:MACH|MCH)[ :=\/]{0,2}(0?\.\d{2,3})\b/))add("Mach","0."+x[1].split(".")[1]);
+  if(x=t.match(/\bALT[ :=\/]{1,2}(\d{4,5})\b/))add("Altitude",(+x[1]).toLocaleString("en")+" ft");
   if(x=t.match(/\bSQUAWK ?([0-7]{4})\b/))add("Transponder code",x[1]);
   return o;
+}
+/** Aircraft systems by their standard (ATA) chapter number. */
+const ATA={21:"Air conditioning and cabin pressure",22:"Autopilot",23:"Communications",24:"Electrical power",25:"Cabin equipment",26:"Fire protection",27:"Flight controls",28:"Fuel",29:"Hydraulics",30:"Ice and rain protection",31:"Instruments and recorders",32:"Landing gear and brakes",33:"Lights",34:"Navigation",35:"Oxygen",36:"Bleed air",38:"Water and waste",44:"Cabin systems",45:"Central maintenance",46:"Information systems",49:"Auxiliary power unit",52:"Doors",53:"Fuselage",54:"Engine mounts",55:"Tail",56:"Windows",57:"Wings",70:"Engines",71:"Engine installation",72:"Engine",73:"Engine fuel and control",74:"Engine ignition",75:"Engine air",76:"Engine controls",77:"Engine instruments",78:"Engine exhaust and reversers",79:"Engine oil",80:"Engine starting"};
+/** Maintenance computer reports: which system, which part, when. */
+function faults(m,e){
+  const out=[];
+  for(const x of m.text.matchAll(/\b(WN|FR)(\d{2})(\d{2})(\d{2})(\d{4})\s*(?:00)?(\d\d)(\d\d)(\d\d)\d?(0\d|10)([^\/\r\n]*)/g)){
+    if(!ATA[x[6]]||+x[3]>12||+x[4]>31||!hmOk(x[5]))continue;
+    const k=x[1]==="WN"?"Warning shown":"Fault found",v=(x[10].trim()||"no wording sent")+"\nSystem: "+ATA[x[6]]+" ("+x[6]+"-"+x[7]+"-"+x[8]+")\n"+hm(x[5])+" on "+ +x[4]+"/"+ +x[3]+(x[9]==="06"?", in flight":""),o=out.find(r=>r[0]===k);
+    o?o[1]+="\n\n"+v:out.push([k,v]);
+  }
+  if(!out.length)return e;
+  return{...e,title:"Aircraft fault report",rows:out,how:"full",note:""};
+}
+/** A flight computer report whose inner checksum is wrong or missing, read again with the checksum put right, and marked as such. */
+function salvage(m){
+  if(m.label!=="H1"&&m.label!=="4J"&&m.label!=="1J"&&m.label!=="2J")return null;
+  const t=m.text.replace(/^(?:F?[A-Z0-9]{0,9}?)?(?:- )?#[A-Z0-9]{2}[A-Z]?(?=[A-Z]{3})/,"").replace(/\s+$/,"");
+  if(!/^(POS|FPN|PRG|PER|PWI|LDI|FTX|INI|INR|RES|REQ|REJ)/.test(t))return null;
+  // Only a tail with a letter in it is surely a checksum: digits, or E054, may be the end of a real value.
+  const tail=/[0-9A-F]{4}$/.test(t)&&/[A-F]/.test(t.slice(-4))&&!/[EW]\d{1,3}$/.test(t);
+  for(const b of[tail?t.slice(0,-4):null,t]){
+    if(!b)continue;
+    const c=((crc16([...b].map(q=>q.charCodeAt(0)&255))^0xFFFF)>>>0).toString(16).toUpperCase().padStart(4,"0");
+    const e=explain1({label:"H1",text:b+c,src:m.text,again:true});
+    if(e.how==="full"||e.how==="partial")return{...e,geo:/^POS[NS]\d{5}[EW]\d{6}(?!\d)/.test(t)?e.geo:null,rows:e.rows.filter(r=>!/checksum/i.test(r[0])),how:"partial",note:"Its own checksum doesn't match or a part is missing, so treat the values with care."};
+  }
+  return null;
 }
 function squitter(t){
   const x=t.match(/^0(\d)X([A-Z])([A-Z]{3})([A-Z]{4})\d(\d\d)(\d\d)([NS])(\d{3})(\d\d)([EW])(?:V(\d{6}))?/);if(!x)return null;
@@ -359,7 +435,15 @@ function explain(m){
   if(!e){e=explain0(m);if(memo.size>800)memo.clear();memo.set(k,e)}
   return e;
 }
+const deg=s=>{const x=String(s).match(/^(\d+\.\d+)° ([NS]), (\d+\.\d+)° ([EW])$/);return x?[(x[2]==="S"?-1:1)*x[1],(x[4]==="W"?-1:1)*x[3]]:null};
+/** The decoded message plus where it says the aircraft (or station) is, and its airports. */
 function explain0(m){
+  const e=faults(m,explain1(m)),row=n=>(e.rows.find(r=>r[0]===n)||[])[1];
+  if(!e.geo)e.geo=deg(row("Position")||row("Station position")||"");
+  if(e.title!=="Weather report"){e.from=e.from||(/^[A-Z]{4}$/.test(row("From"))?row("From"):"");e.to=e.to||(/^[A-Z]{4}$/.test(row("To"))?row("To"):"")}
+  return e;
+}
+function explain1(m){
   const sub=(m.text.match(/^(?:- )?#([A-Z0-9]{3})/)||[])[1];
   const title=m.label==="H1"&&sub&&SUBS[sub]||LABELS[m.label]||(/^\d/.test(m.label)?"Airline message":"Message type "+m.label);
   if(!m.text.trim())return{title,rows:[],how:"empty",note:""};
@@ -368,10 +452,14 @@ function explain0(m){
   if(r&&r.decoded){
     const rows=(r.formatted.items||[]).filter(i=>i.value!=null&&!/undefined|NaN|\[object/.test(i.label+i.value)).map(i=>[String(i.label),String(i.value)]);
     if(rows.length){
+      const w=r.raw||{},q=w.position,ap=s=>/^[A-Z]{4}$/.test(s||"")?s:"",base=rows.map(r=>r[0].toLowerCase()),K=[/fuel (on board|remaining)/,/^wind/,/outside|static air/,/total air/,/mach/,/position/,/altitude/,/arrival/,/departure/,/ground ?speed/,/true air/,/indicated air/,/heading/,/track/,/altimeter/];
+      for(const z of readable(m.src||m.text)){const s=z[0].toLowerCase(),c=K.find(k=>k.test(s));if(z[0]!=="From"&&z[0]!=="To"&&!base.some(k=>c?c.test(k):k===s))rows.push(z)}
+      const extra={geo:q&&isFinite(q.latitude)&&isFinite(q.longitude)?[q.latitude,q.longitude]:null,from:ap(w.departure_icao),to:ap(w.arrival_icao)};
       const full=r.decoder.decodeLevel==="full",d=r.formatted.description;
-      return{title:d&&!/^(unknown|not decoded)/i.test(d)?d:title,rows,how:full?"full":"partial",note:full?"":"Partly decoded. The rest is in the raw text."};
+      return{title:d&&!/^(unknown|not decoded)/i.test(d)?d:title,rows,how:full?"full":"partial",note:full?"":"Partly decoded. The rest is in the raw text.",...extra};
     }
   }
+  const sv=!m.again&&salvage(m);if(sv)return sv;
   const rows=readable(m.text);
   if(rows.length)return{title:rows[0][0]==="Weather for"?"Weather report":title,rows,how:"words",note:"Read from the wording, not a known format."};
   return{title,rows:[],how:"none",note:sub==="DFB"?"The aircraft's own sensor report. Its layout is set by the airline and isn't published for this one.":"No known layout for this message."};
@@ -387,7 +475,8 @@ function draw(){
   $("empty").hidden=log.length>0;
   $("list").replaceChildren(...rows.map(m=>{
     const li=el("li"),a=el("div","a");
-    a.append(el("b","",m.flight||m.reg||"Ground station"),el("time","",new Date(m.at).toLocaleTimeString([],{hour12:false})));
+    const who=m.flight||m.reg,nm=el(who?"button":"b",who?"name":"",who||"Ground station");if(who)nm.onclick=()=>show(m.reg||m.flight);
+    a.append(nm,el("time","",new Date(m.at).toLocaleTimeString([],{hour12:false})));
     const bits=[m.flight&&AIRLINES[m.flight.slice(0,2)],m.flight&&m.reg,m.up?"from ground":"from aircraft","label "+m.label,m.mhz+" MHz",m.reps&&(m.reps+1)+" times",
       m.data&&"data report",m.gap&&"blocks missing",m.cut&&"text cut"].filter(Boolean);
     li.append(a,el("div","m",bits.join(" · ")));
@@ -474,15 +563,171 @@ $("start").onclick=async()=>{
     }
   }catch(e){say(e.message,"bad")}finally{$("start").disabled=false}
 };
+/* ---- flights: only what each aircraft said over the radio. Nothing about a flight is looked up online. ---- */
+const ago=t=>{const s=Math.max(0,(Date.now()-t)/1000);return s<60?"just now":s<3600?Math.floor(s/60)+" min ago":s<86400?Math.floor(s/3600)+" h ago":Math.floor(s/86400)+" d ago"};
+const clock=t=>new Date(t).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:false});
+const okPos=g=>g&&isFinite(g[0])&&isFinite(g[1])&&Math.abs(g[0])<=90&&Math.abs(g[1])<=180&&(g[0]||g[1]);
+const km=(a,b)=>{const r=Math.PI/180,h=Math.sin((b[0]-a[0])*r/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin((b[1]-a[1])*r/2)**2;return 12742*Math.asin(Math.min(1,Math.sqrt(h)))};
+const SAME={"Fuel Remaining":"Fuel on board","Aircraft Groundspeed":"Ground speed","Outside Air Temperature (C)":"Outside air temperature","True Airspeed":"True airspeed","Indicated Airspeed":"Indicated airspeed","Aircraft Position":"Position","Fuel On Board":"Fuel on board","Outside Air Temperature":"Outside air temperature","Total Air Temperature":"Total air temperature","Estimated Time of Arrival":"Estimated arrival","Origin":"From","Destination":"To","Mach Number":"Mach"};
+function flights(){
+  const by=new Map();
+  for(const m of log){                                  // newest first
+    const k=m.reg||m.flight;if(!k||m.label==="SQ")continue;
+    let f=by.get(k);if(!f)by.set(k,f={key:k,reg:m.reg,flight:"",msgs:[],last:m.at,facts:new Map(),track:[],from:"",to:"",done:false});
+    f.msgs.push(m);
+    if(m.flight&&!m.bad){if(!f.flight)f.flight=m.flight;else if(m.flight!==f.flight)f.done=true}   // an earlier flight of the same aircraft
+    if(f.done||m.bad||m.up||m.label==="SA"||f.last-m.at>432e5)continue;
+    const x=explain(m);
+    if(okPos(x.geo))f.track.push({g:x.geo,at:m.at});
+    f.from=f.from||x.from||"";f.to=f.to||x.to||"";
+    if(x.title!=="Weather report")for(const[k0,v]of x.rows){const n=SAME[k0]||k0;if(!f.facts.has(n))f.facts.set(n,{v,at:m.at})}
+  }
+  return[...by.values()];
+}
+
+const bearing=(a,b)=>{const r=Math.PI/180,y=Math.sin((b[1]-a[1])*r)*Math.cos(b[0]*r),x=Math.cos(a[0]*r)*Math.sin(b[0]*r)-Math.sin(a[0]*r)*Math.cos(b[0]*r)*Math.cos((b[1]-a[1])*r);return(Math.atan2(y,x)/r+360)%360};
+/** The newest place this aircraft said it was, and which way it was going if two of its positions show it. */
+function where(f){
+  const t=f.track[0];if(!t)return null;
+  const o=f.track.find(q=>km(q.g,t.g)>3);
+  return{g:t.g,at:t.at,hdg:o?bearing(o.g,t.g):null};
+}
+const port=c=>AIRPORTS[c],city=c=>port(c)?port(c)[2]:c,portName=c=>port(c)?port(c)[2]+" ("+(port(c)[3]||c)+")":c;
+const num=n=>Math.round(n).toLocaleString("en");
+const airline=f=>f.flight&&AIRLINES[f.flight.slice(0,2)]||"";
+const fromTo=f=>f.from&&f.to?city(f.from)+" to "+city(f.to):f.to?"To "+city(f.to):f.from?"From "+city(f.from):"";
+/** Which part of the aircraft a value belongs to. */
+const GROUPS=[["Faults and systems",/fault|failure|warning|system|phase|maintenance/i],["Fuel and weight",/fuel|weight|gravity|trim|payload|passenger|load/i],["Engines",/exhaust|\(n[12]\)|engine|oil|pressure ratio|thrust|vibration/i],
+  ["Air data and weather",/temperature|wind|mach|airspeed|altimeter|turbulence|icing/i],["Position and flying",/position|altitude|speed|track|heading|vertical|climb|squawk|transponder/i],
+  ["Route and times",/from|^to$|route|arrival|departure|estimated|took off|landed|gate|runway|time|waypoint|flight|day|month|date|procedure|alternate/i]];
+const groupOf=k=>(GROUPS.find(g=>g[1].test(k))||["Other values"])[0];
+const safe=v=>String(v).replace(/[^\n\x20-\x7e\xa0-\u024f]/g," ").trim();
+function table(rows){const d=el("dl");for(const[k,v,t]of rows){const b=el("dd","",safe(v));if(t)b.append(el("small",""," "+clock(t)));d.append(el("dt","",safe(k)),b)}return d}
+function drawFlights(){
+  const fs=flights();$("noflights").hidden=fs.length>0;
+  $("flist").replaceChildren(...fs.map(f=>{
+    const li=el("li"),b=el("button","fl"),a=el("div","a"),w=where(f);
+    a.append(el("b","",f.flight||f.reg),el("span","m",ago(f.last)));b.append(a);
+    const ft=fromTo(f);if(ft)b.append(el("div","t",safe(ft)));
+    b.append(el("div","m",safe([airline(f),f.flight&&f.reg].filter(Boolean).join(" · "))));
+    const v=n=>(f.facts.get(n)||{}).v,s=[v("Altitude"),v("Ground speed"),v("Fuel on board")&&"fuel "+v("Fuel on board"),f.msgs.length+(f.msgs.length>1?" messages":" message"),!w&&"no position sent"].filter(Boolean);
+    b.append(el("div","s",safe(s.join(" · "))));
+    b.onclick=()=>show(f.key);li.append(b);return li;
+  }));
+}
+
+/* ---- one flight ---- */
+let shown=null,back=null;
+function show(k){if(!shown)back=document.activeElement;shown=k;$("sheet").hidden=false;document.body.style.overflow="hidden";drawSheet();$("sheet").scrollTop=0;$("shut").focus()}
+function shut(){shown=null;$("sheet").hidden=true;document.body.style.overflow="";if(back&&back.isConnected)back.focus()}
+function drawSheet(){
+  const f=flights().find(x=>x.key===shown);if(!f)return shut();
+  const out=[],sec=(t,...k)=>out.push(el("h3","",t),...k),w=where(f);
+  $("stitle").textContent=f.flight||f.reg;
+  const ft=fromTo(f);if(ft)out.push(el("p","t",safe(ft)));
+  if(w){const b=el("button","","Show on map");b.onclick=()=>{const k=f.key;shut();go("map");focusOn(k)};out.push(b)}
+  const id=[["Airline",airline(f)],["Registration",f.reg],["From",f.from&&portName(f.from)],["To",f.to&&portName(f.to)],["First heard",clock(f.msgs[f.msgs.length-1].at)],["Last heard",clock(f.last)]].filter(x=>x[1]);
+  if(w&&f.to&&port(f.to))id.push(["Distance to go",num(km(w.g,port(f.to)))+" km at "+clock(w.at)]);
+  if(w&&me)id.push(["From you",num(km(me,w.g))+" km at "+clock(w.at)]);
+  sec("Flight",table(id));
+  if(f.facts.size){
+    out.push(el("p","m","Below is the latest of each value it sent, with the time your radio heard it."));
+    for(const g of["Position and flying","Fuel and weight","Engines","Air data and weather","Faults and systems","Route and times","Other values"]){
+      const r=[...f.facts].filter(([k])=>groupOf(k)===g&&k!=="From"&&k!=="To");if(r.length)sec(g,table(r.map(([k,x])=>[k,x.v,x.at])));
+    }
+  }else out.push(el("p","m","It hasn't sent any readable values yet."));
+  sec("Messages heard: "+f.msgs.length,...f.msgs.slice(0,60).map(m=>{
+    const x=explain(m),d=el("details","raw");
+    d.append(el("summary","",clock(m.at)+"  "+safe(x.title)),table([["Heard",new Date(m.at).toLocaleString()],["Frequency",m.mhz+" MHz"],["Direction",m.up?"ground to aircraft":"aircraft to ground"],["Label",m.label],["Mode",m.mode],
+      ["Block",m.block+(m.blocks>1?" ("+m.blocks+" joined)":"")],["Message number",m.no||"none"],["Times heard",m.reps+1],["Error check",m.bad?"failed":"passed"],["Length",m.len+" characters"]].map(q=>[q[0],q[1]==null||q[1]===""?"none":q[1]])));
+    if(x.rows.length)d.append(table(x.rows));
+    d.append(el("pre","",m.text?clean(m.text):"No text"));
+    const id="s"+m.at+m.reg+m.no+m.label;d.open=opened.has(id);d.ontoggle=()=>{d.open?opened.add(id):opened.delete(id)};return d;
+  }));
+  $("sbody").replaceChildren(...out);
+}
+
+/* ---- the map ---- */
+let map=null,layer=null,marks=new Map(),fitted=false,me=null;
+function icon(f,w){
+  const old=Date.now()-w.at>18e5,box=el("div","pl"+(old?" old":"")),s=document.createElementNS("http://www.w3.org/2000/svg","svg"),q=document.createElementNS(s.namespaceURI,"path");
+  s.setAttribute("viewBox","0 0 24 24");s.setAttribute("width","30");s.setAttribute("height","30");
+  q.setAttribute("d",w.hdg!=null?"M12 1.5 14 9l8 5v2l-8-2.300-.5 5.300 2.500 2V22.500L12 21.500 8 22.500V21l2.500-2L10 13.700 2 16v-2l8-5z":"M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z");
+  if(w.hdg!=null)s.style.transform="rotate("+Number(w.hdg)+"deg)";
+  s.append(q);box.append(s,el("span","",f.flight||f.reg));
+  return L.divIcon({html:box,className:"",iconSize:[30,30],iconAnchor:[15,15]});
+}
+function card(f){
+  const w=where(f),d=el("div","pop"),v=n=>(f.facts.get(n)||{}).v;
+  d.append(el("b","",f.flight||f.reg));const ft=fromTo(f);if(ft)d.append(el("div","t",safe(ft)));
+  const s=[v("Altitude"),v("Ground speed")].filter(Boolean).join(", ");if(s)d.append(el("div","",safe(s)));
+  if(v("Fuel on board"))d.append(el("div","","Fuel "+safe(v("Fuel on board"))));
+  if(w)d.append(el("div","m","Position it sent, "+ago(w.at)));
+  const b=el("button","","Details");b.onclick=()=>show(f.key);d.append(b);return d;
+}
+function drawMap(){
+  if(!window.L){$("mnote").textContent="The map couldn't load. Check the internet connection and reload.";return}
+  if(!map){
+    map=L.map("map",{zoomControl:false,worldCopyJump:true}).setView([25,55],4);
+    L.control.zoom({position:"bottomleft"}).addTo(map);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+    layer=L.layerGroup().addTo(map);
+  }
+  map.invalidateSize();layer.clearLayers();
+  const fs=flights().filter(f=>Date.now()-f.last<864e5),keep=new Set(),pts=[];
+  const ports=new Map();
+  for(const f of fs){
+    for(const c of[f.from,f.to])if(port(c)){if(!ports.has(c))ports.set(c,[]);ports.get(c).push(f)}
+    const w=where(f),dash=(a,b)=>{if(Math.abs(a[1]-b[1])<180)L.polyline([a.slice(0,2),b.slice(0,2)],{color:"#555",weight:1.5,dashArray:"5 6",opacity:.7,interactive:false}).addTo(layer)};
+    const o=port(f.from),t=port(f.to);
+    if(w){const old=f.track[f.track.length-1];if(o)dash(o,old.g);if(t)dash(w.g,t)}else if(o&&t)dash(o,t);
+    if(!w)continue;
+    keep.add(f.key);pts.push(w.g);
+    const line=f.track.map(q=>q.g);
+    if(line.length>1&&Math.max(...line.map(q=>q[1]))-Math.min(...line.map(q=>q[1]))<180)L.polyline(line,{color:"#c25a00",weight:3,opacity:.85,interactive:false}).addTo(layer);
+    let k=marks.get(f.key);
+    if(!k){k=L.marker(w.g,{title:f.flight||f.reg}).addTo(map).bindPopup("");marks.set(f.key,k)}
+    k.setLatLng(w.g).setIcon(icon(f,w)).setPopupContent(card(f));
+  }
+  for(const[k,m]of marks)if(!keep.has(k)){m.remove();marks.delete(k)}
+  for(const[c,list]of ports){
+    const d=el("div","pop");d.append(el("b","",portName(c)));
+    for(const f of list){const b=el("button","",(f.flight||f.reg)+(f.to===c?" arriving":" departing"));b.onclick=()=>show(f.key);d.append(b)}
+    L.circleMarker([port(c)[0],port(c)[1]],{radius:7,color:"#5b2a86",fillOpacity:.5,weight:2}).bindPopup(d).addTo(layer);
+    if(!pts.length||list.some(f=>!where(f)))pts.push([port(c)[0],port(c)[1]]);
+  }
+  const seen=new Set();
+  for(const m of log)if(m.label==="SQ"&&!m.bad){const x=explain(m);if(!okPos(x.geo)||seen.has(m.text))continue;seen.add(m.text);
+    L.circleMarker(x.geo,{radius:6,color:"#1b6e42",fillOpacity:.6}).bindPopup(el("div","","Ground station "+safe(x.rows[1][1]))).addTo(layer)}
+  if(me)L.circleMarker(me,{radius:7,color:"#fff",fillColor:"#1668d6",fillOpacity:1,weight:2}).bindPopup(el("div","","You")).addTo(layer);
+  if(!fitted&&pts.length){fitted=true;map.fitBounds(L.latLngBounds(pts).pad(.25),{maxZoom:9})}
+  const via=fs.filter(f=>!where(f)&&(port(f.from)||port(f.to))).length;
+  $("mnote").textContent=!fs.length?"Aircraft appear here once your radio hears them.":keep.size+" of "+fs.length+" aircraft heard in the last day sent a position."+(via?" "+via+" more named "+(via===1?"its":"their")+" airports (purple).":"");
+}
+function focusOn(k){const m=marks.get(k);if(m){fitted=true;map.setView(m.getLatLng(),8);m.openPopup()}}
+$("fit").onclick=()=>{fitted=false;drawMap()};
+$("locate").onclick=()=>{
+  if(!navigator.geolocation){$("mnote").textContent="This browser can't share your location.";return}
+  navigator.geolocation.getCurrentPosition(p=>{me=[p.coords.latitude,p.coords.longitude];fitted=true;drawMap();map.setView(me,8)},()=>{$("mnote").textContent="Couldn't get your location. Allow it for this page in Bluefy."},{timeout:15000,maximumAge:3e5});
+};
+
+/* ---- tabs ---- */
+let tab="msgs";
+function go(t){tab=t;for(const n of["msgs","flights","map"]){$("v-"+n).hidden=n!==t;$("t-"+n).setAttribute("aria-pressed",n===t)}refresh();window.scrollTo(0,0)}
+function refresh(){if(tab==="msgs")draw();else if(tab==="flights")drawFlights();else drawMap();if(shown)drawSheet()}
+for(const n of["msgs","flights","map"])$("t-"+n).onclick=()=>go(n);
+$("shut").onclick=shut;addEventListener("keydown",e=>{if(e.key==="Escape"&&shown)shut()});
+setInterval(()=>{if(!document.hidden&&tab!=="msgs")refresh()},30000);
+
 $("only").onchange=draw;
-$("clear").onclick=()=>{if(confirm("Clear the log on this phone?")){log=[];save();draw()}};
+$("clear").onclick=()=>{if(confirm("Clear the log on this phone?")){log=[];save();refresh()}};
 $("copy").onclick=async()=>{
   const q=s=>{s=String(s);if(/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
   const csv=["time,flight,registration,direction,label,mhz,check,meaning,decoded,text",...log.map(m=>[new Date(m.at).toISOString(),m.flight,m.reg,m.up?"ground":"aircraft",m.label,m.mhz,m.bad?"bad":"ok",explain(m).title,explain(m).rows.map(r=>r.join(": ")).join("; "),clean(m.text)].map(q).join(","))].join("\n");
   try{await navigator.clipboard.writeText(csv);$("copy").textContent="Copied"}catch{$("copy").textContent="Couldn't copy"}
   setTimeout(()=>$("copy").textContent="Copy log",1500);
 };
-draw();
+refresh();
 </script>
 </body>
 </html>
